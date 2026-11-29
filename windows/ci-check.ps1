@@ -172,7 +172,11 @@ Check '탐색기 선택 + Ctrl+Alt+Q → 빠른 변환 창' -Soft {
   $fg = [CiKeys]::FgClass()
   [CiKeys]::Combo([byte[]](0x11, 0x12), 0x51)
   $s = Wait-Until { @(Quick-Sessions | Where-Object { $before -notcontains $_.Id }) } 15
-  if (-not $s) { throw "창이 뜨지 않았어요 (맨 앞 창: $fg)" }
+  if (-not $s) {
+    $log = Join-Path $env:USERPROFILE '.pdf-workbench\hotkey.log'
+    $tail = if (Test-Path -LiteralPath $log) { ((Get-Content -LiteralPath $log -Encoding UTF8 -Tail 6) -join ' ¶ ') } else { '기록 없음' }
+    throw "창이 뜨지 않았어요 (맨 앞 창: $fg) · 단축키 기록: $tail"
+  }
   $r = Invoke-RestMethod "$base/api/quick/$($s[0].Id)"
   try { Invoke-RestMethod -Method Post -Uri "$base/api/quick/$($s[0].Id)/done" | Out-Null } catch {}
   "맨 앞 창 $fg → $(@($r.files | ForEach-Object name) -join ', ')"

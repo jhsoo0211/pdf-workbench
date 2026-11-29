@@ -169,6 +169,14 @@ function handler(TOKEN) {
 }
 
 /* ---------------- 윈도우 단축키 (Ctrl+Alt+Q) ---------------- */
+// 단축키가 안 될 때 원인을 볼 수 있게 짧은 기록을 남겨요: ~/.pdf-workbench/hotkey.log
+function hkLog(line) {
+  try {
+    const f = path.join(DATA, 'hotkey.log');
+    try { if (fs.statSync(f).size > 64 * 1024) fs.writeFileSync(f, ''); } catch {}
+    fs.appendFileSync(f, `${new Date().toISOString()} ${line}\n`);
+  } catch {}
+}
 function startHotkey() {
   if (!IS_WIN) return;
   const key = opt('--hotkey', process.env.PDFWB_HOTKEY || 'Ctrl+Alt+Q');
@@ -179,12 +187,13 @@ function startHotkey() {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      hkLog(line);
       if (line.startsWith('QUICK\t')) { const [, x, y, ...files] = line.split('\t'); queueQuick(files, { x: +x, y: +y }); }
       else if (line) console.log('[단축키]', line);
     }
   });
-  ps.stderr.on('data', d => console.error('[단축키]', String(d).trim()));
-  ps.on('exit', c => { if (c) console.error('단축키 듣기가 멈췄어요 (코드 ' + c + ')'); });
+  ps.stderr.on('data', d => { hkLog('ERR ' + String(d).trim()); console.error('[단축키]', String(d).trim()); });
+  ps.on('exit', c => { hkLog('EXIT ' + c); if (c) console.error('단축키 듣기가 멈췄어요 (코드 ' + c + ')'); });
   process.on('exit', () => { try { ps.kill(); } catch {} });
 }
 

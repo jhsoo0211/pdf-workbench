@@ -203,6 +203,7 @@ PDF · PPTX · DOCX · HWPX · PNG · JPG로 저장해요. PDF는 **AES-256 비�
 로그인할 때 숨어서 켜지고(단축키 듣기), 시작 메뉴에 **PDF 작업대**가 생겨요.
 지우려면 `powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1`.
 단축키를 바꾸려면 `windows\install.ps1 -Hotkey Ctrl+Alt+W` 처럼 다시 실행하세요.
+단축키를 눌러도 창이 안 뜨면 `%USERPROFILE%\.pdf-workbench\hotkey.log` 에 이유가 남아요(이슈에 붙여 주세요).
 
 > 바탕화면 메뉴는 브라우저 밖의 파일을 다뤄야 해서 **로컬 설치판에서만** 돼요. 창은 엣지(없으면 크롬)로 띄워요.
 

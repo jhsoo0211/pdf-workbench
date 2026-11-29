@@ -9,12 +9,13 @@ $verb = '빠른 변환 (PDF 작업대)'
 $results = New-Object System.Collections.ArrayList
 function Check([string]$name, [scriptblock]$body, [switch]$Soft) {
   try {
-    $msg = & $body
-    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $true; Soft = [bool]$Soft; Msg = ($msg | Out-String).Trim() })
+    $msg = ((& $body) | Out-String).Trim() -replace '[\x00-\x1f]+', ' '
+    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $true; Soft = [bool]$Soft; Msg = $msg })
     Write-Host "PASS  $name  $msg"
   } catch {
-    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $false; Soft = [bool]$Soft; Msg = $_.Exception.Message })
-    Write-Host ("{0}  {1}  — {2}" -f $(if ($Soft) { 'WARN' } else { 'FAIL' }), $name, $_.Exception.Message)
+    $em = $_.Exception.Message -replace '[\x00-\x1f]+', ' '
+    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $false; Soft = [bool]$Soft; Msg = $em })
+    Write-Host ("{0}  {1}  — {2}" -f $(if ($Soft) { 'WARN' } else { 'FAIL' }), $name, $em)
   }
 }
 function Wait-Until([scriptblock]$cond, [int]$sec = 20) {
@@ -66,7 +67,7 @@ Check '스크립트 문법 (Windows PowerShell 5.1)' {
     if (-not ($b.Length -gt 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)) { $bad += "$($f.Name): UTF-8 BOM 없음(한글이 깨져요)" }
   }
   if ($bad) { throw ($bad -join ' / ') }
-  "$n개 파일"
+  "${n}개 파일"
 }
 
 # ---- 2) 단축키 스크립트만 따로: C# 컴파일 + RegisterHotKey → READY

@@ -54,24 +54,40 @@ if ($ParentPid -gt 0) { [PdfWbHotkey]::ExitWith($ParentPid) }
 "READY`t$Hotkey"
 $shell = New-Object -ComObject Shell.Application
 
+function Get-Selection($fg, $cls) {
+  # 맨 앞 탐색기 창(또는 바탕화면)에서 고른 파일. 못 찾으면 이유를 $diag에 남겨요
+  $paths = @(); $diag = @()
+  if ($cls -eq 'CabinetWClass' -or $cls -eq 'ExploreWClass') {
+    $wins = @()
+    foreach ($w in @($shell.Windows())) {
+      try {
+        $h = [int64]$w.HWND; $sel = @($w.Document.SelectedItems() | ForEach-Object { $_.Path })
+        $wins += [pscustomobject]@{ H = $h; Sel = $sel }; $diag += "$($h):$($sel.Count)"
+      } catch { $diag += "err:$($_.Exception.Message)" }
+    }
+    $hit = @($wins | Where-Object { $_.H -eq $fg })
+    if ($hit.Count) { foreach ($x in $hit) { $paths += $x.Sel } }
+    else {
+      # 창 번호가 안 맞으면(탭이 있는 새 탐색기 등) 고른 파일이 있는 창이 하나뿐일 때 그 창을 써요
+      $withSel = @($wins | Where-Object { $_.Sel.Count })
+      if ($withSel.Count -eq 1) { $paths += $withSel[0].Sel; $diag += 'fallback' }
+    }
+  } elseif ($cls -eq 'Progman' -or $cls -eq 'WorkerW') {
+    # 바탕화면: 셸의 바탕화면 창(SWC_DESKTOP = 8)에서 선택 항목
+    $hwnd = 0
+    $desk = $shell.Windows().FindWindowSW(0, $null, 8, [ref]$hwnd, 1)
+    if ($desk) { $paths += @($desk.Document.SelectedItems() | ForEach-Object { $_.Path }) } else { $diag += 'no-desktop' }
+  }
+  return @{ Paths = $paths; Diag = ($diag -join ',') }
+}
+
 while ([PdfWbHotkey]::Wait()) {
   try {
-    $paths = @()
     $cls = [PdfWbHotkey]::ForegroundClass()
-    if ($cls -eq 'CabinetWClass' -or $cls -eq 'ExploreWClass') {
-      # 탐색기 창: 맨 앞 창과 같은 창의 선택 항목
-      $fg = [PdfWbHotkey]::Foreground()
-      foreach ($w in $shell.Windows()) {
-        try { if ([int64]$w.HWND -eq $fg) { $paths += @($w.Document.SelectedItems() | ForEach-Object { $_.Path }) } } catch {}
-      }
-    } elseif ($cls -eq 'Progman' -or $cls -eq 'WorkerW') {
-      # 바탕화면: 셸의 바탕화면 창(SWC_DESKTOP = 8)에서 선택 항목
-      $hwnd = 0
-      $desk = $shell.Windows().FindWindowSW(0, $null, 8, [ref]$hwnd, 1)
-      if ($desk) { $paths += @($desk.Document.SelectedItems() | ForEach-Object { $_.Path }) }
-    }
-    $paths = @($paths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
+    $fg = [PdfWbHotkey]::Foreground()
+    $r = Get-Selection $fg $cls
+    $paths = @($r.Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
     if ($paths.Count) { "QUICK`t" + [PdfWbHotkey]::Cursor() + "`t" + ($paths -join "`t") }
-    else { "NONE`t$cls" }
+    else { "NONE`t$cls`tfg=$fg`twins=$($r.Diag)" }
   } catch { [Console]::Error.WriteLine($_.Exception.Message) }
 }

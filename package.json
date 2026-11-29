@@ -1,0 +1,13 @@
+{
+  "name": "pdf-workbench",
+  "version": "1.0.0",
+  "description": "PDF 크기 통일·정리·편집과 문서·표·사진·카메라 RAW 형식 변환을 브라우저 안에서 하는 웹 앱 (로컬 실행 + 윈도우 바탕화면 빠른 변환)",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "serve": "node server.js --no-open",
+    "setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/install.ps1",
+    "remove:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/uninstall.ps1"
+  }
+}

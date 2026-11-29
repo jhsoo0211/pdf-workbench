@@ -29,7 +29,7 @@ const TOKEN_FILE = path.join(DATA, 'token');
 const IS_WIN = process.platform === 'win32';
 const NO_LAUNCH = !!process.env.PDFWB_NO_LAUNCH; // 테스트용: 창을 띄우지 않고 주소만 돌려줘요
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream' };
 const STATIC_OK = /^\/(index\.html|lib\/.+|guide\/.+|docs\/.+|favicon\.ico)$/;
 
 function token() {
@@ -151,7 +151,17 @@ function handler(TOKEN) {
       const fp = path.join(ROOT, file);
       fs.stat(fp, (err, st) => {
         if (err || !st.isFile()) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': file === '/index.html' ? 'no-cache' : 'max-age=3600' });
+        const type = MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', cache = file === '/index.html' ? 'no-cache' : 'max-age=3600';
+        const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (rg && (rg[1] || rg[2])) {
+          // 동영상은 범위 요청으로 받아요 (사파리는 이게 없으면 재생하지 않아요)
+          let a = rg[1] ? +rg[1] : st.size - +rg[2], b = rg[1] && rg[2] ? +rg[2] : st.size - 1;
+          if (a < 0) a = 0; if (b >= st.size) b = st.size - 1;
+          if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+          res.writeHead(206, { 'Content-Type': type, 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${st.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
+          return fs.createReadStream(fp, { start: a, end: b }).pipe(res);
+        }
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
         fs.createReadStream(fp).pipe(res);
       });
     } catch (e) { console.error(e); send(res, 500, { error: e.message }); }
@@ -159,22 +169,31 @@ function handler(TOKEN) {
 }
 
 /* ---------------- 윈도우 단축키 (Ctrl+Alt+Q) ---------------- */
+// 단축키가 안 될 때 원인을 볼 수 있게 짧은 기록을 남겨요: ~/.pdf-workbench/hotkey.log
+function hkLog(line) {
+  try {
+    const f = path.join(DATA, 'hotkey.log');
+    try { if (fs.statSync(f).size > 64 * 1024) fs.writeFileSync(f, ''); } catch {}
+    fs.appendFileSync(f, `${new Date().toISOString()} ${line}\n`);
+  } catch {}
+}
 function startHotkey() {
   if (!IS_WIN) return;
   const key = opt('--hotkey', process.env.PDFWB_HOTKEY || 'Ctrl+Alt+Q');
-  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', key], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', key, '-ParentPid', String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '';
   ps.stdout.setEncoding('utf8');
   ps.stdout.on('data', d => {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      hkLog(line);
       if (line.startsWith('QUICK\t')) { const [, x, y, ...files] = line.split('\t'); queueQuick(files, { x: +x, y: +y }); }
       else if (line) console.log('[단축키]', line);
     }
   });
-  ps.stderr.on('data', d => console.error('[단축키]', String(d).trim()));
-  ps.on('exit', c => { if (c) console.error('단축키 듣기가 멈췄어요 (코드 ' + c + ')'); });
+  ps.stderr.on('data', d => { hkLog('ERR ' + String(d).trim()); console.error('[단축키]', String(d).trim()); });
+  ps.on('exit', c => { hkLog('EXIT ' + c); if (c) console.error('단축키 듣기가 멈췄어요 (코드 ' + c + ')'); });
   process.on('exit', () => { try { ps.kill(); } catch {} });
 }
 

@@ -44,7 +44,7 @@ function token() {
 const sessions = new Map(); // id -> { files:[{path,name,size}], proc, at }
 let pending = null; // 탐색기에서 여러 파일을 고르면 파일마다 따로 불려요 → 0.7초 안에 온 것은 한 창으로
 function uniqueName(dir, name) {
-  name = path.basename(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180) || 'result';
+  name = path.basename(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[.\s]+$/, '').slice(0, 180) || 'result';
   const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
   let n = name, k = 2;
   while (fs.existsSync(path.join(dir, n))) n = `${stem} (${k++})${ext}`;
@@ -122,7 +122,10 @@ function handler(TOKEN) {
       const host = (req.headers.host || '').toLowerCase();
       if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) return send(res, 403, { error: 'host' });
       const u = new URL(req.url, BASE);
-      const p = decodeURIComponent(u.pathname);
+      let p; try { p = decodeURIComponent(u.pathname); } catch { return send(res, 400, { error: 'bad path' }); }
+      // 다른 사이트가 이 PC의 브라우저를 통해 몰래 요청하지 못하게 (CSRF)
+      const sfs = req.headers['sec-fetch-site'], origin = req.headers.origin;
+      if (p.startsWith('/api/') && p !== '/api/ping' && ((sfs && sfs !== 'same-origin' && sfs !== 'none') || (origin && origin !== `http://${host}`))) return send(res, 403, { error: 'cross-site' });
       if (p === '/api/ping') return send(res, 200, { app: 'pdf-workbench', pid: process.pid });
       if (p === '/api/quick' && req.method === 'POST') {
         if (req.headers['x-pdfwb-token'] !== TOKEN) return send(res, 403, { error: 'token' });

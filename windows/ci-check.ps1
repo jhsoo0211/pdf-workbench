@@ -33,6 +33,7 @@ public static class CiKeys {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
   public static void Combo(byte[] mods, byte key) {
     foreach (var m in mods) keybd_event(m, 0, 0, UIntPtr.Zero);
     keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 2, UIntPtr.Zero);
@@ -187,6 +188,37 @@ Check '탐색기 선택 + Ctrl+Alt+Q → 빠른 변환 창' -Soft {
   $r = Invoke-RestMethod "$base/api/quick/$($s[0].Id)"
   try { Invoke-RestMethod -Method Post -Uri "$base/api/quick/$($s[0].Id)/done" | Out-Null } catch {}
   "맨 앞 창 $fg → $(@($r.files | ForEach-Object name) -join ', ')"
+}
+
+# ---- 6-2) 바탕화면 아이콘을 고르고 Ctrl+Alt+Q (처음 요청한 쓰임)
+Check '바탕화면 아이콘 선택 + Ctrl+Alt+Q → 빠른 변환 창' -Soft {
+  $deskDir = [Environment]::GetFolderPath('Desktop')
+  $df = Join-Path $deskDir 'QA 바탕화면.png'
+  Copy-Item -LiteralPath $png -Destination $df -Force
+  try {
+    $sa = New-Object -ComObject Shell.Application
+    $sa.MinimizeAll(); Start-Sleep -Seconds 2
+    $hw = 0
+    $dw = $sa.Windows().FindWindowSW(0, $null, 8, [ref]$hw, 1)
+    if (-not $dw) { throw '셸에서 바탕화면 창(SWC_DESKTOP)을 찾지 못했어요' }
+    $it = $null; for ($k = 0; $k -lt 10 -and -not $it; $k++) { $it = $dw.Document.Folder.ParseName('QA 바탕화면.png'); if (-not $it) { Start-Sleep -Milliseconds 500 } }
+    if (-not $it) { throw '바탕화면에 파일이 안 보여요' }
+    $dw.Document.SelectItem($it, 29)
+    $pm = [CiKeys]::FindWindow('Progman', $null)
+    [void][CiKeys]::SetForegroundWindow($pm); Start-Sleep -Milliseconds 600
+    $fg = [CiKeys]::FgClass()
+    $before = @(Quick-Sessions | ForEach-Object Id)
+    [CiKeys]::Combo([byte[]](0x11, 0x12), 0x51)
+    $s = Wait-Until { @(Quick-Sessions | Where-Object { $before -notcontains $_.Id }) } 15
+    if (-not $s) {
+      $log = Join-Path $env:USERPROFILE '.pdf-workbench\hotkey.log'
+      $tail = if (Test-Path -LiteralPath $log) { ((Get-Content -LiteralPath $log -Encoding UTF8 -Tail 3) -join ' / ') } else { '기록 없음' }
+      throw "창이 뜨지 않았어요 (맨 앞 창: $fg) · 단축키 기록: $tail"
+    }
+    $r = Invoke-RestMethod "$base/api/quick/$($s[0].Id)"
+    try { Invoke-RestMethod -Method Post -Uri "$base/api/quick/$($s[0].Id)/done" | Out-Null } catch {}
+    "맨 앞 창 $fg → $(@($r.files | ForEach-Object name) -join ', ')"
+  } finally { Remove-Item -LiteralPath $df -Force -ErrorAction SilentlyContinue }
 }
 
 # ---- 7) 서버를 끄면 단축키 듣기도 같이 끝나요 (단축키를 붙잡고 남지 않게)

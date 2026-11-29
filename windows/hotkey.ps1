@@ -1,0 +1,68 @@
+﻿# PDF 작업대 — 전역 단축키 듣기 (server.js --background 가 숨겨서 실행해요)
+# 탐색기나 바탕화면에서 파일을 고르고 단축키를 누르면, 고른 파일 경로와 마우스 자리를 한 줄로 내보내요:
+#   QUICK<TAB>x<TAB>y<TAB>경로1<TAB>경로2 ...
+param([string]$Hotkey = 'Ctrl+Alt+Q')
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class PdfWbHotkey {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; }
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+  [DllImport("user32.dll")] public static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+  public static bool Wait() { MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { if (m.message == 0x0312) return true; } return false; }
+  public static string ForegroundClass() { var sb = new StringBuilder(256); GetClassName(GetForegroundWindow(), sb, 256); return sb.ToString(); }
+  public static long Foreground() { return GetForegroundWindow().ToInt64(); }
+  public static string Cursor() { POINT p; GetCursorPos(out p); return p.X + "\t" + p.Y; }
+}
+'@
+
+# "Ctrl+Alt+Q" → 조합키와 가상 키 코드
+$mods = 0; $vk = 0
+foreach ($part in ($Hotkey -split '\+')) {
+  switch -Regex ($part.Trim()) {
+    '^(Ctrl|Control)$' { $mods = $mods -bor 2; continue }
+    '^Alt$' { $mods = $mods -bor 1; continue }
+    '^Shift$' { $mods = $mods -bor 4; continue }
+    '^Win$' { $mods = $mods -bor 8; continue }
+    '^F([1-9]|1[0-2])$' { $vk = 0x6F + [int]$Matches[1]; continue }
+    '^[A-Za-z0-9]$' { $vk = [int][char]($_.ToUpper()); continue }
+    default { [Console]::Error.WriteLine("알 수 없는 키: $part"); exit 3 }
+  }
+}
+if (-not $vk) { [Console]::Error.WriteLine("단축키에 글자 키가 없어요: $Hotkey"); exit 3 }
+if (-not [PdfWbHotkey]::RegisterHotKey([IntPtr]::Zero, 1, ($mods -bor 0x4000), $vk)) {
+  [Console]::Error.WriteLine("$Hotkey 를 다른 프로그램이 쓰고 있어요. server.js --hotkey Ctrl+Alt+W 처럼 바꿔 보세요")
+  exit 2
+}
+"READY`t$Hotkey"
+$shell = New-Object -ComObject Shell.Application
+
+while ([PdfWbHotkey]::Wait()) {
+  try {
+    $paths = @()
+    $cls = [PdfWbHotkey]::ForegroundClass()
+    if ($cls -eq 'CabinetWClass' -or $cls -eq 'ExploreWClass') {
+      # 탐색기 창: 맨 앞 창과 같은 창의 선택 항목
+      $fg = [PdfWbHotkey]::Foreground()
+      foreach ($w in $shell.Windows()) {
+        try { if ([int64]$w.HWND -eq $fg) { $paths += @($w.Document.SelectedItems() | ForEach-Object { $_.Path }) } } catch {}
+      }
+    } elseif ($cls -eq 'Progman' -or $cls -eq 'WorkerW') {
+      # 바탕화면: 셸의 바탕화면 창(SWC_DESKTOP = 8)에서 선택 항목
+      $hwnd = 0
+      $desk = $shell.Windows().FindWindowSW(0, $null, 8, [ref]$hwnd, 1)
+      if ($desk) { $paths += @($desk.Document.SelectedItems() | ForEach-Object { $_.Path }) }
+    }
+    $paths = @($paths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
+    if ($paths.Count) { "QUICK`t" + [PdfWbHotkey]::Cursor() + "`t" + ($paths -join "`t") }
+    else { "NONE`t$cls" }
+  } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+}

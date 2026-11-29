@@ -1,7 +1,7 @@
 ﻿# PDF 작업대 — 전역 단축키 듣기 (server.js --background 가 숨겨서 실행해요)
 # 탐색기나 바탕화면에서 파일을 고르고 단축키를 누르면, 고른 파일 경로와 마우스 자리를 한 줄로 내보내요:
 #   QUICK<TAB>x<TAB>y<TAB>경로1<TAB>경로2 ...
-param([string]$Hotkey = 'Ctrl+Alt+Q')
+param([string]$Hotkey = 'Ctrl+Alt+Q', [int]$ParentPid = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -17,6 +17,14 @@ public static class PdfWbHotkey {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+  // 서버(node)가 꺼지면 이 창도 같이 끝나요 (단축키를 붙잡고 남지 않게)
+  public static void ExitWith(int pid) {
+    try {
+      var p = System.Diagnostics.Process.GetProcessById(pid);
+      var t = new System.Threading.Thread(() => { try { p.WaitForExit(); } catch { } Environment.Exit(0); });
+      t.IsBackground = true; t.Start();
+    } catch { Environment.Exit(0); }
+  }
   public static bool Wait() { MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { if (m.message == 0x0312) return true; } return false; }
   public static string ForegroundClass() { var sb = new StringBuilder(256); GetClassName(GetForegroundWindow(), sb, 256); return sb.ToString(); }
   public static long Foreground() { return GetForegroundWindow().ToInt64(); }
@@ -42,6 +50,7 @@ if (-not [PdfWbHotkey]::RegisterHotKey([IntPtr]::Zero, 1, ($mods -bor 0x4000), $
   [Console]::Error.WriteLine("$Hotkey 를 다른 프로그램이 쓰고 있어요. server.js --hotkey Ctrl+Alt+W 처럼 바꿔 보세요")
   exit 2
 }
+if ($ParentPid -gt 0) { [PdfWbHotkey]::ExitWith($ParentPid) }
 "READY`t$Hotkey"
 $shell = New-Object -ComObject Shell.Application
 

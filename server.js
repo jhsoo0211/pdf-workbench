@@ -172,7 +172,7 @@ function handler(TOKEN) {
 function startHotkey() {
   if (!IS_WIN) return;
   const key = opt('--hotkey', process.env.PDFWB_HOTKEY || 'Ctrl+Alt+Q');
-  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', key], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', key, '-ParentPid', String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '';
   ps.stdout.setEncoding('utf8');
   ps.stdout.on('data', d => {

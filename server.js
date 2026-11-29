@@ -29,7 +29,7 @@ const TOKEN_FILE = path.join(DATA, 'token');
 const IS_WIN = process.platform === 'win32';
 const NO_LAUNCH = !!process.env.PDFWB_NO_LAUNCH; // 테스트용: 창을 띄우지 않고 주소만 돌려줘요
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream' };
 const STATIC_OK = /^\/(index\.html|lib\/.+|guide\/.+|docs\/.+|favicon\.ico)$/;
 
 function token() {
@@ -151,7 +151,17 @@ function handler(TOKEN) {
       const fp = path.join(ROOT, file);
       fs.stat(fp, (err, st) => {
         if (err || !st.isFile()) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': file === '/index.html' ? 'no-cache' : 'max-age=3600' });
+        const type = MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', cache = file === '/index.html' ? 'no-cache' : 'max-age=3600';
+        const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (rg && (rg[1] || rg[2])) {
+          // 동영상은 범위 요청으로 받아요 (사파리는 이게 없으면 재생하지 않아요)
+          let a = rg[1] ? +rg[1] : st.size - +rg[2], b = rg[1] && rg[2] ? +rg[2] : st.size - 1;
+          if (a < 0) a = 0; if (b >= st.size) b = st.size - 1;
+          if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+          res.writeHead(206, { 'Content-Type': type, 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${st.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
+          return fs.createReadStream(fp, { start: a, end: b }).pipe(res);
+        }
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
         fs.createReadStream(fp).pipe(res);
       });
     } catch (e) { console.error(e); send(res, 500, { error: e.message }); }

@@ -3595,13 +3595,25 @@ function orientDraw(src, o = 1, maxPx = CANVAS_MAX, maxEdge = 0) {
   return { canvas: c, scaled: k < 1, fullW: Math.round(W), fullH: Math.round(H) };
 }
 const imgKindOf = name => { const e = extOf(name); return RAW_EXTS.includes(e) ? 'raw' : e === 'tif' || e === 'tiff' ? 'tiff' : e === 'svg' ? 'svg' : e === 'heic' || e === 'heif' ? 'heic' : e === 'jpg' || e === 'jpeg' || e === 'jfif' ? 'jpeg' : 'web'; };
-async function openPicture(it, { maxEdge = 0 } = {}) {
+async function openPicture(it, { maxEdge = 0, raw = 'auto', onProg } = {}) {
   const k = imgKindOf(it.name);
   if (k === 'raw') {
+    const plan = rawPlan(it.bytes);
+    let rawNote = '';
+    if (rawChoose(plan, raw, maxEdge) === 'develop') {
+      try {
+        const d = await rawDevelopPicture(it.bytes, plan, { maxEdge, onProg });
+        if (d) {
+          const o = plan.o, cw = d.canvas.width, ch = d.canvas.height;
+          return { pages: [{ src: d.canvas, orientation: o }], meta: plan.meta, w: o >= 5 ? ch : cw, h: o >= 5 ? cw : ch, developed: true, rawNote: 'RAW 현상' + (d.half ? ' · 기기 한계로 절반 크기' : '') };
+        }
+        rawNote = 'RAW 데이터가 미리보기와 맞지 않아 카메라 미리보기로 만들었어요';
+      } catch (e) { console.warn(e); rawNote = '이 RAW는 직접 현상하지 못해 카메라 미리보기로 만들었어요'; }
+    } else if (!plan.canDev && !plan.full && plan.j) rawNote = '이 RAW 저장 방식은 아직 직접 현상하지 못해 카메라 미리보기로 만들었어요';
     const r = await rawToJpeg(it.bytes);
     const bmp = await createImageBitmap(new Blob([jpegStripApp1(r.jpg)], { type: 'image/jpeg' }));
     const pages = [{ src: bmp, orientation: r.orientation }];
-    return { pages, meta: r.meta, w: r.orientation >= 5 ? r.h : r.w, h: r.orientation >= 5 ? r.w : r.h, rawJpeg: r.jpg, orientation: r.orientation, small: r.small };
+    return { pages, meta: r.meta, w: r.orientation >= 5 ? r.h : r.w, h: r.orientation >= 5 ? r.w : r.h, rawJpeg: r.jpg, orientation: r.orientation, small: r.small, rawNote: rawNote || (r.small && !(maxEdge && Math.max(r.w, r.h) >= maxEdge) ? 'RAW 안의 미리보기가 원본보다 작아요' : '') };
   }
   if (k === 'tiff') {
     try {
@@ -3637,7 +3649,11 @@ async function openPicture(it, { maxEdge = 0 } = {}) {
 }
 async function pictureInfo(it) {
   try {
-    if (imgKindOf(it.name) === 'raw') { const { list, meta } = rawFind(it.bytes); const j = list[0]; const o = meta.orientation || 1; return { w: j ? (o >= 5 ? j.h : j.w) : 0, h: j ? (o >= 5 ? j.w : j.h) : 0, meta }; }
+    if (imgKindOf(it.name) === 'raw') {
+      const P = rawPlan(it.bytes), j = P.j, o = P.o;
+      if (rawChoose(P, 'auto') === 'develop' && P.sw) return { w: o >= 5 ? P.sh : P.sw, h: o >= 5 ? P.sw : P.sh, meta: P.meta, dev: true, note: 'RAW 현상' };
+      return { w: j ? (o >= 5 ? j.h : j.w) : 0, h: j ? (o >= 5 ? j.w : j.h) : 0, meta: P.meta, note: P.full ? '' : j ? '카메라 미리보기' : '' };
+    }
     const p = await openPicture(it, { maxEdge: imgKindOf(it.name) === 'svg' ? 0 : 64 });
     p.pages.forEach(x => x.src.close && x.src.close());
     return { w: p.w, h: p.h, meta: p.meta, pages: p.pages.length };
@@ -3765,17 +3781,21 @@ async function convertPicture(it, target, o, onProg = () => {}) {
   const maxEdge = +o.maxEdge || 0;
   const kind = imgKindOf(it.name);
   // 다시 압축하지 않고 그대로 꺼내기: RAW·JPEG → JPG, 크기 그대로
-  if (target === 'jpg' && !maxEdge && (kind === 'raw' || kind === 'jpeg')) {
+  const rawMode = o.raw || 'auto';
+  const rawPass = kind === 'raw' && rawChoose(rawPlan(it.bytes), rawMode, maxEdge) === 'jpeg';
+  if (target === 'jpg' && !maxEdge && (rawPass || kind === 'jpeg')) {
     if (kind === 'raw') {
       const r = await rawToJpeg(it.bytes);
       const data = o.exif !== false ? jpegWithExif(r.jpg, r.meta, r.orientation) : jpegWithExif(r.jpg, {}, r.orientation);
       onProg(1);
-      return [{ name: `${name}.jpg`, data, note: `${r.orientation >= 5 ? r.h : r.w}×${r.orientation >= 5 ? r.w : r.h}${r.small ? ' · RAW 안의 미리보기가 원본보다 작아요' : ''}` }];
+      const P = rawPlan(it.bytes);
+      const why = r.small ? (P.canDev ? ' · 카메라 미리보기라 원본보다 작아요 (RAW 처리 → 항상 현상)' : ' · 이 RAW 저장 방식은 아직 직접 현상하지 못해 카메라 미리보기를 꺼냈어요') : ' · 다시 압축하지 않았어요';
+      return [{ name: `${name}.jpg`, data, note: `${r.orientation >= 5 ? r.h : r.w}×${r.orientation >= 5 ? r.w : r.h}${why}` }];
     }
     const m = jpegExif(it.bytes);
     return [{ name: `${name}.jpg`, data: o.exif !== false ? jpegWithExif(it.bytes, m, m.orientation || 1) : jpegWithExif(it.bytes, {}, m.orientation || 1), note: '다시 압축하지 않았어요' }];
   }
-  const pic = await openPicture(it, { maxEdge });
+  const pic = await openPicture(it, { maxEdge, raw: rawMode, onProg: f => onProg(f * 0.8) });
   const outs = [];
   const multi = pic.pages.length > 1;
   try {
@@ -3784,7 +3804,7 @@ async function convertPicture(it, target, o, onProg = () => {}) {
         const p = pic.pages[i];
         const d = orientDraw(p.src, p.orientation, CANVAS_MAX, maxEdge);
         const data = await encodePicture(d.canvas, target, o, pic.meta);
-        outs.push({ name: multi ? `${name}_${String(i + 1).padStart(3, '0')}.${target}` : `${name}.${target}`, data, note: `${d.canvas.width}×${d.canvas.height}${d.scaled && !maxEdge ? ' · 기기 한계로 줄였어요' : ''}${pic.small ? ' · RAW 안의 미리보기가 원본보다 작아요' : ''}` });
+        outs.push({ name: multi ? `${name}_${String(i + 1).padStart(3, '0')}.${target}` : `${name}.${target}`, data, note: `${d.canvas.width}×${d.canvas.height}${d.scaled && !maxEdge ? ' · 기기 한계로 줄였어요' : ''}${pic.rawNote ? ' · ' + pic.rawNote : ''}` });
         d.canvas.width = d.canvas.height = 0;
         onProg((i + 1) / pic.pages.length);
       }
@@ -4336,6 +4356,748 @@ function readPpt97(bytes) {
   return { blocks };
 }
 
+/* ===== RAW 현상: 센서 데이터를 직접 풀어 원본 크기 그림으로 =====
+   지원하는 저장 방식: 무압축(8~16비트, 16비트 칸·빽빽하게), 소니 ARW2 압축, 무손실 JPEG(DNG·소니 무손실·캐논 CR2)
+   색: 카메라가 RAW 안에 넣어 둔 미리보기 JPEG에 맞춰 화이트밸런스·색·밝기 곡선을 맞춰요(카메라 느낌 그대로).
+       미리보기가 없으면 DNG 색 행렬(없으면 일반 행렬) + sRGB 곡선.
+   못 푸는 방식이거나 결과가 미리보기와 맞지 않으면 null → 카메라 미리보기를 써요. */
+
+const RAWC0 = [1.75, -0.65, -0.1, -0.2, 1.6, -0.4, 0.05, -0.55, 1.5];
+
+function rawProbe(u8) {
+  if (!u8 || u8.length < 64 || !((u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4D && u8[1] === 0x4D))) return null;
+  let R; try { R = tiffReader(u8, 0); } catch { return null; }
+  if (R.magic() !== 42) return null;
+  const ifds = [], seen = new Set();
+  const walk = (off, depth) => {
+    for (let g = 0; off && g < 30 && !seen.has(off); g++) {
+      seen.add(off);
+      const d = R.ifd(off); if (!d) return;
+      ifds.push(d);
+      if (d.tags.get(0x14A) && depth < 3) R.arr(d.tags.get(0x14A)).forEach(o => walk(o, depth + 1));
+      off = d.next;
+    }
+  };
+  walk(R.first(), 0);
+  if (!ifds.length) return null;
+  const T0 = ifds[0].tags;
+  const make = R.str(T0.get(0x10F)).toUpperCase();
+  const dng = T0.has(0xC612);
+  const v = (d, t, i = 0) => R.val(d.tags.get(t) || T0.get(t), i);
+  const a = (d, t) => R.arr(d.tags.get(t) || T0.get(t));
+  // 센서 데이터가 든 IFD 고르기
+  let raw = null, best = 0;
+  for (const d of ifds) {
+    const T = d.tags, ph = R.val(T.get(0x106)), sub = R.val(T.get(0xFE)) || 0;
+    const has = T.get(0x111) || T.get(0x144);
+    if (!has) continue;
+    let ok = (ph === 32803 || ph === 34892) && !(sub & 1);
+    if (!ok && make.startsWith('CANON') && R.val(T.get(0x103)) === 6 && (T.get(0xC640) || T.get(0xC5D8))) ok = true;
+    if (!ok) continue;
+    const area = (R.val(T.get(0x100)) || 1) * (R.val(T.get(0x101)) || 1) + (T.get(0xC640) ? 1e9 : 0);
+    if (area > best) { best = area; raw = d; }
+  }
+  if (!raw) return null;
+  const T = raw.tags;
+  const comp = R.val(T.get(0x103)) || 1;
+  const info = { R, u8, raw, make, dng, comp, w: R.val(T.get(0x100)) || 0, h: R.val(T.get(0x101)) || 0, bps: R.val(T.get(0x102)) || 16, spp: R.val(T.get(0x115)) || 1, le: R.le };
+  info.strips = R.arr(T.get(0x111)); info.counts = R.arr(T.get(0x117));
+  info.rps = R.val(T.get(0x116)) || info.h;
+  if (T.get(0x144)) { info.tiles = R.arr(T.get(0x144)); info.tcounts = R.arr(T.get(0x145)); info.tw = R.val(T.get(0x142)); info.th = R.val(T.get(0x143)); }
+  const ph = R.val(T.get(0x106));
+  info.linear = ph === 34892;
+  // 색 배열 (2×2 베이어만)
+  if (T.get(0x828E)) {
+    const dim = R.arr(T.get(0x828D)), pat = R.arr(T.get(0x828E));
+    if ((dim.length ? dim[0] === 2 && dim[1] === 2 : pat.length === 4) && pat.length === 4 && pat.every(x => x <= 2) && pat.filter(x => x === 1).length === 2) info.cfa = pat;
+    else info.cfaBad = true;
+  }
+  // 방식
+  const bytes = (info.counts[0] || 0);
+  if (comp === 1) info.method = 'plain';
+  else if (comp === 32767 && make.startsWith('SONY')) {
+    const n = info.w * info.h;
+    if (bytes === n) info.method = 'arw2';
+    else if (bytes === n * 2) { info.method = 'plain'; info.bps = 14; }
+  } else if (comp === 7 && dng) info.method = 'ljdng';
+  else if (comp === 7 && make.startsWith('SONY') && info.tiles) info.method = 'ljsony';
+  else if (comp === 6 && make.startsWith('CANON')) info.method = 'cr2';
+  if (!info.method || info.cfaBad || (info.linear && info.spp < 3)) { info.unsupported = true; return info; }
+  if (!info.cfa && !info.linear) {
+    if (info.method === 'cr2') info.cfa = null; // 나중에 데이터로 정해요
+    else { info.unsupported = true; return info; }
+  }
+  // 검은 점·흰 점
+  const bl = T.get(0xC61A) || (dng ? T0.get(0xC61A) : null);
+  if (bl) { const vals = R.arr(bl); info.black = vals.length >= 4 ? vals.slice(0, 4) : [vals[0], vals[0], vals[0], vals[0]]; if (info.linear) info.black = [vals[0], vals[0], vals[0], vals[0]]; }
+  else if (T.get(0x7310)) { const vals = R.arr(T.get(0x7310)); info.black = vals.slice(0, 4); }
+  if (T.get(0xC61D) || (dng && T0.get(0xC61D))) info.white = v(raw, 0xC61D);
+  if (T.get(0xC618)) info.linTable = R.arr(T.get(0xC618));
+  if (info.method === 'arw2' && info.black) info.black = info.black.map(x => (x > 300 ? x >> 2 : x));
+  // 쓸 영역
+  let ax = 0, ay = 0, aw = info.w, ah = info.h;
+  if (T.get(0xC68D)) { const q = R.arr(T.get(0xC68D)); ay = q[0]; ax = q[1]; ah = q[2] - q[0]; aw = q[3] - q[1]; }
+  if (T.get(0xC61F) && T.get(0xC620)) {
+    const o = R.arr(T.get(0xC61F)), s = R.arr(T.get(0xC620));
+    if (s[0] > 16 && s[1] > 16) { ax += Math.round(o[0]); ay += Math.round(o[1]); aw = Math.round(s[0]); ah = Math.round(s[1]); }
+  }
+  info.crop = { x: ax, y: ay, w: aw, h: ah };
+  // DNG의 색 배열·검은 점 배열은 쓰는 영역(ActiveArea) 왼쪽 위 기준 → 파일 (0,0) 기준으로 옮겨요
+  if (dng && T.get(0xC68D)) {
+    const q = R.arr(T.get(0xC68D)), sy = q[0] & 1, sx = q[1] & 1;
+    const shift = p4 => (p4 ? [0, 1, 2, 3].map(k => p4[(((k >> 1) ^ sy) << 1) | ((k & 1) ^ sx)]) : p4);
+    if (sy || sx) { info.cfa = shift(info.cfa); info.black = shift(info.black); }
+  }
+  // 화이트밸런스
+  if (T0.get(0xC628) || T.get(0xC628)) { const n = a(raw, 0xC628); if (n.length >= 3 && n[0] > 0 && n[2] > 0) info.wb = [n[1] / n[0], 1, n[1] / n[2]]; }
+  else if (T.get(0x7313)) { const q = R.arr(T.get(0x7313)); const g = (q[1] + q[2]) / 2; if (g > 0 && q[0] > 0 && q[3] > 0) info.wb = [q[0] / g, 1, q[3] / g]; }
+  else if (T.get(0x7303)) { const q = R.arr(T.get(0x7303)); const g = (q[0] + q[3]) / 2; if (g > 0 && q[1] > 0 && q[2] > 0) info.wb = [q[1] / g, 1, q[2] / g]; }
+  // DNG 색 행렬 (D65 쪽을 먼저)
+  if (dng) {
+    const i1 = R.val(T0.get(0xC65A)), i2 = R.val(T0.get(0xC65B));
+    const cm1 = R.arr(T0.get(0xC621)), cm2 = R.arr(T0.get(0xC622));
+    const cm = (i2 === 21 && cm2.length === 9) ? cm2 : (i1 === 21 && cm1.length === 9) ? cm1 : cm2.length === 9 ? cm2 : cm1.length === 9 ? cm1 : null;
+    if (cm) info.cm = cm;
+    const be = R.val(T0.get(0xC62A)); if (Number.isFinite(be)) info.baseExp = be;
+  }
+  // 캐논: 쓰는 영역은 MakerNote의 SensorInfo(0xE0)
+  if (info.method === 'cr2') {
+    try {
+      const ex = R.ifd(R.val(T0.get(0x8769)));
+      const mn = ex && ex.tags.get(0x927C);
+      if (mn) {
+        const md = R.ifd(mn.vo - 0); // 캐논 MakerNote는 머리 없이 바로 IFD (오프셋은 파일 기준)
+        const si = md && md.tags.get(0xE0);
+        if (si) { const q = R.arr(si); if (q.length >= 9 && q[7] > q[5] && q[8] > q[6]) info.sensor = { l: q[5], t: q[6], r: q[7], b: q[8] }; }
+      }
+    } catch {}
+  }
+  info.ok = true;
+  return info;
+}
+
+/* ---- 무손실 JPEG (ITU T.81 lossless, 'LJ92') ---- */
+function ljDecode(u8, s, e) {
+  let p = s + 2;
+  if (u8[s] !== 0xFF || u8[s + 1] !== 0xD8) throw new Error('ljpeg');
+  const huff = [];
+  let sof = null, comps = [], psv = 1, pt = 0;
+  for (;;) {
+    while (p < e && u8[p] !== 0xFF) p++;
+    while (p < e && u8[p] === 0xFF) p++;
+    if (p >= e) throw new Error('ljpeg end');
+    const m = u8[p++];
+    if (m === 0xD8 || (m >= 0xD0 && m <= 0xD7)) continue;
+    const len = (u8[p] << 8) | u8[p + 1], q = p + 2, qe = p + len;
+    if (m === 0xC3) {
+      sof = { bits: u8[q], high: (u8[q + 1] << 8) | u8[q + 2], wide: (u8[q + 3] << 8) | u8[q + 4], clrs: u8[q + 5] };
+      for (let i = 0; i < sof.clrs; i++) { const sf = u8[q + 7 + i * 3]; if (sf !== 0x11) throw new Error('ljpeg sampling'); }
+    } else if (m === 0xC4) {
+      let k = q;
+      while (k < qe) {
+        const id = u8[k] & 15, cnt = u8.subarray(k + 1, k + 17); k += 17;
+        let total = 0; for (let i = 0; i < 16; i++) total += cnt[i];
+        const vals = u8.subarray(k, k + total); k += total;
+        // 16비트 찾기표: (길이<<8)|값
+        const lut = new Uint16Array(65536);
+        let code = 0, vi = 0;
+        for (let l = 1; l <= 16; l++) {
+          for (let i = 0; i < cnt[l - 1]; i++) {
+            const lo = code << (16 - l), hi = (code + 1) << (16 - l);
+            const ent = (l << 8) | vals[vi++];
+            for (let x = lo; x < hi; x++) lut[x] = ent;
+            code++;
+          }
+          code <<= 1;
+        }
+        huff[id] = lut;
+      }
+    } else if (m === 0xDA) {
+      const ns = u8[q];
+      for (let i = 0; i < ns; i++) comps.push(huff[u8[q + 2 + i * 2] >> 4]);
+      psv = u8[q + 1 + ns * 2]; pt = u8[q + 3 + ns * 2] & 15;
+      p = qe;
+      break;
+    } else if (m === 0xD9) throw new Error('ljpeg eoi');
+    p = qe;
+  }
+  if (!sof || comps.length !== sof.clrs || comps.some(x => !x)) throw new Error('ljpeg head');
+  const { wide, high, clrs, bits } = sof;
+  const out = new Uint16Array(wide * high * clrs);
+  let pos = p, buf = 0, cnt = 0;
+  const fill = () => {
+    while (cnt <= 24) {
+      let b = 0;
+      if (pos < e) {
+        b = u8[pos];
+        if (b === 0xFF) { const n = u8[pos + 1]; if (n === 0) pos += 2; else b = 0; } else pos++;
+      }
+      buf = ((buf << 8) | b) >>> 0; cnt += 8;
+    }
+  };
+  const diff = lut => {
+    fill();
+    const ent = lut[(buf >>> (cnt - 16)) & 0xFFFF];
+    const l = ent >> 8; if (!l) throw new Error('ljpeg code');
+    cnt -= l;
+    const n = ent & 0xFF;
+    if (n === 0) return 0;
+    if (n === 16) return -32768;
+    fill();
+    let d = (buf >>> (cnt - n)) & ((1 << n) - 1); cnt -= n;
+    if ((d & (1 << (n - 1))) === 0) d -= (1 << n) - 1;
+    return d;
+  };
+  const rowLen = wide * clrs;
+  const vpred = new Int32Array(clrs).fill(1 << (bits - pt - 1));
+  for (let r = 0; r < high; r++) {
+    const o = r * rowLen, up = o - rowLen;
+    for (let c = 0; c < wide; c++) {
+      for (let k = 0; k < clrs; k++) {
+        const i = o + c * clrs + k;
+        const d = diff(comps[k]);
+        let pred;
+        if (c) pred = out[i - clrs];
+        else { pred = vpred[k]; vpred[k] += d; }
+        if (r && c) {
+          const b = out[up + c * clrs + k], cc = out[up + (c - 1) * clrs + k];
+          switch (psv) {
+            case 1: break;
+            case 2: pred = b; break;
+            case 3: pred = cc; break;
+            case 4: pred = pred + b - cc; break;
+            case 5: pred = pred + ((b - cc) >> 1); break;
+            case 6: pred = b + ((pred - cc) >> 1); break;
+            case 7: pred = (pred + b) >> 1; break;
+            default: pred = 0;
+          }
+        }
+        out[i] = (pred + d) & 0xFFFF;
+      }
+    }
+  }
+  return { wide, high, clrs, bits, data: out };
+}
+
+/* ---- 센서 값 풀기 ---- */
+async function rawDecode(info, onProg = () => {}) {
+  const { u8, w, h, spp } = info;
+  const out = new Uint16Array(w * h * spp);
+  const tick = async f => { onProg(f); await new Promise(r => setTimeout(r, 0)); };
+  if (info.method === 'plain') {
+    const parts = info.tiles ? info.tiles.map((o, i) => ({ o, n: info.tcounts[i] })) : info.strips.map((o, i) => ({ o, n: info.counts[i] }));
+    const tw = info.tiles ? info.tw : w, th = info.tiles ? info.th : info.rps;
+    const across = Math.ceil(w / tw);
+    for (let pi = 0; pi < parts.length; pi++) {
+      const { o, n } = parts[pi];
+      const tx = (pi % across) * tw, ty = info.tiles ? Math.floor(pi / across) * th : pi * th;
+      const rows = Math.min(th, h - ty); if (rows <= 0) break;
+      const cols = info.tiles ? tw : w;
+      const nsamp = cols * rows * spp;
+      const seg = u8.subarray(o, o + n);
+      const bps = n >= nsamp * 2 ? 16 : n >= nsamp ? (info.bps <= 8 ? 8 : 0) : 0;
+      let rd;
+      if (bps === 16) { const dv = new DataView(seg.buffer, seg.byteOffset, seg.byteLength); const le = info.le; rd = k => dv.getUint16(k * 2, le); }
+      else if (bps === 8) rd = k => seg[k];
+      else {
+        const b = info.bps;
+        if (n * 8 < nsamp * b) throw new Error('raw size');
+        // 빽빽하게 채운 값: 앞 비트부터 (DNG 방식)
+        rd = k => { let bit = k * b, val = 0; for (let need = b; need > 0;) { const off = bit & 7, take = Math.min(8 - off, need); val = (val << take) | ((seg[bit >> 3] >> (8 - off - take)) & ((1 << take) - 1)); need -= take; bit += take; } return val; };
+      }
+      for (let r = 0; r < rows; r++) {
+        const dst = ((ty + r) * w + tx) * spp, src = r * cols * spp;
+        const lim = Math.min(cols, w - tx) * spp;
+        for (let k = 0; k < lim; k++) out[dst + k] = rd(src + k);
+      }
+      if (pi % 8 === 7) await tick(pi / parts.length);
+    }
+  } else if (info.method === 'arw2') {
+    // 소니 ARW2: 16바이트 = 16픽셀(같은 짝 열), 최댓값·최솟값 + 7비트 차이
+    const seg = u8.subarray(info.strips[0], info.strips[0] + w * h);
+    const tc = info.R.arr(info.raw.tags.get(0x7010));
+    const sc = [0, 0, 0, 0, 0, 4095];
+    for (let i = 0; i < 4; i++) sc[i + 1] = (tc[i] >> 2) & 0xFFF;
+    const curve = new Uint16Array(0x10000); for (let i = 0; i < 0x10000; i++) curve[i] = i;
+    for (let i = 0; i < 5; i++) for (let j = sc[i] + 1; j <= sc[i + 1]; j++) curve[j] = curve[j - 1] + (1 << i);
+    info.white = info.white && info.white < 5000 ? info.white : curve[0x7FF << 1] >> 2;
+    const pix = new Uint16Array(16);
+    for (let row = 0; row < h; row++) {
+      const base = row * w;
+      let col = 0;
+      for (let dp = base; col < w - 30; dp += 16) {
+        const val = (seg[dp] | (seg[dp + 1] << 8) | (seg[dp + 2] << 16) | (seg[dp + 3] << 24)) >>> 0;
+        const max = val & 0x7FF, min = (val >>> 11) & 0x7FF, imax = (val >>> 22) & 0x0F, imin = (val >>> 26) & 0x0F;
+        let sh = 0; while (sh < 4 && (0x80 << sh) <= max - min) sh++;
+        for (let bit = 30, i = 0; i < 16; i++) {
+          if (i === imax) pix[i] = max;
+          else if (i === imin) pix[i] = min;
+          else {
+            const q = dp + (bit >> 3);
+            let pv = ((((seg[q] | (seg[q + 1] << 8)) >> (bit & 7)) & 0x7F) << sh) + min;
+            if (pv > 0x7FF) pv = 0x7FF;
+            pix[i] = pv; bit += 7;
+          }
+        }
+        for (let i = 0; i < 16; i++, col += 2) out[base + col] = curve[pix[i] << 1] >> 2;
+        col -= col & 1 ? 1 : 31;
+      }
+      if (row % 256 === 255) await tick(row / h);
+    }
+  } else if (info.method === 'ljdng' || info.method === 'ljsony') {
+    const parts = info.tiles ? info.tiles.map((o, i) => ({ o, n: info.tcounts[i] })) : info.strips.map((o, i) => ({ o, n: info.counts[i] }));
+    const tw = info.tiles ? info.tw : w, th = info.tiles ? info.th : info.rps;
+    let trow = 0, tcol = 0;
+    for (let pi = 0; pi < parts.length && trow < h; pi++) {
+      const { o, n } = parts[pi];
+      const j = ljDecode(u8, o, o + n);
+      if (info.method === 'ljsony') {
+        if (j.clrs !== 4) throw new Error('sony ljpeg');
+        for (let jr = 0; jr < j.high; jr++) for (let jc = 0; jc < j.wide; jc++) {
+          const r = trow + jr * 2, c = tcol + jc * 2, s = (jr * j.wide + jc) * 4;
+          if (r + 1 < h && c + 1 < w) { out[r * w + c] = j.data[s]; out[r * w + c + 1] = j.data[s + 1]; out[(r + 1) * w + c] = j.data[s + 2]; out[(r + 1) * w + c + 1] = j.data[s + 3]; }
+        }
+      } else {
+        // 픽셀 순서대로 타일을 채워요 (spp개씩)
+        const d = j.data, N = d.length;
+        let row = 0, col = 0;
+        for (let k = 0; k + spp <= N; k += spp) {
+          const r = trow + row, c = tcol + col;
+          if (r < h && c < w) { const dst = (r * w + c) * spp; for (let q = 0; q < spp; q++) out[dst + q] = d[k + q]; }
+          if (++col >= tw) { col = 0; row++; if (row >= th) break; }
+        }
+      }
+      if ((tcol += tw) >= w) { tcol = 0; trow += th; }
+      if (pi % 4 === 3) await tick(pi / parts.length);
+    }
+  } else if (info.method === 'cr2') {
+    const o = info.strips[0], n = info.counts[0];
+    const j = ljDecode(u8, o, o + n);
+    const sl = info.R.arr(info.raw.tags.get(0xC640));
+    const jwide = j.wide * j.clrs;
+    const rw = sl.length >= 3 && sl[0] ? sl[0] * sl[1] + sl[2] : jwide;
+    const rh = Math.floor(jwide * j.high / rw);
+    info.w = rw; info.h = rh;
+    const o2 = new Uint16Array(rw * rh);
+    const d = j.data;
+    let row = 0, col = 0;
+    for (let jrow = 0; jrow < j.high; jrow++) {
+      for (let jcol = 0; jcol < jwide; jcol++) {
+        const val = d[jrow * jwide + jcol];
+        if (sl.length >= 3 && sl[0]) {
+          let jidx = jrow * jwide + jcol;
+          let i = Math.floor(jidx / (sl[1] * rh));
+          const jj = i >= sl[0] ? 1 : 0; if (jj) i = sl[0];
+          jidx -= i * (sl[1] * rh);
+          const wdt = jj ? sl[2] : sl[1];
+          row = Math.floor(jidx / wdt); col = (jidx % wdt) + i * sl[1];
+        }
+        if (row < rh) o2[row * rw + col] = val;
+        if (++col >= rw) { col = 0; row++; }
+      }
+      if (jrow % 512 === 511) await tick(jrow / j.high);
+    }
+    info.crop = info.sensor ? { x: info.sensor.l, y: info.sensor.t, w: info.sensor.r - info.sensor.l + 1, h: info.sensor.b - info.sensor.t + 1 } : { x: 0, y: 0, w: rw, h: rh };
+    // 검은 점: 왼쪽 가려진 칸
+    if (!info.black && info.sensor && info.sensor.l > 16) {
+      const s4 = [0, 0, 0, 0], c4 = [0, 0, 0, 0];
+      for (let y = info.sensor.t; y <= info.sensor.b; y += 3) for (let x = 4; x < info.sensor.l - 4; x++) { const k = (y & 1) * 2 + (x & 1); s4[k] += o2[y * rw + x]; c4[k]++; }
+      if (c4[0]) info.black = s4.map((s, k) => s / c4[k]);
+    }
+    return o2;
+  } else throw new Error('raw method');
+  if (info.linTable && info.linTable.length > 1) { const L = info.linTable, m = L.length - 1; for (let i = 0; i < out.length; i++) out[i] = L[Math.min(m, out[i])]; }
+  return out;
+}
+
+/* ---- 작게 줄인 센서 그림 (8×8 칸 평균) ---- */
+function rawSmall(info, raw, cfa, black, white) {
+  const { crop, w } = info, spp = info.linear ? 3 : 1;
+  const B = 8, sw = Math.floor(crop.w / B), sh = Math.floor(crop.h / B);
+  const S = new Float32Array(sw * sh * 3), M = new Float32Array(sw * sh);
+  const sc = [0, 1, 2, 3].map(k => 1 / Math.max(1, white - black[k]));
+  for (let by = 0; by < sh; by++) for (let bx = 0; bx < sw; bx++) {
+    let r = 0, g = 0, b = 0, nr = 0, ng = 0, nb = 0, mx = 0;
+    for (let y = 0; y < B; y++) {
+      const yy = crop.y + by * B + y;
+      for (let x = 0; x < B; x++) {
+        const xx = crop.x + bx * B + x;
+        if (spp === 3) {
+          const i = (yy * w + xx) * 3;
+          const vr = (raw[i] - black[0]) * sc[0], vg = (raw[i + 1] - black[0]) * sc[0], vb = (raw[i + 2] - black[0]) * sc[0];
+          r += vr; g += vg; b += vb; nr++; ng++; nb++; mx = Math.max(mx, vr, vg, vb);
+        } else {
+          const k = (yy & 1) * 2 + (xx & 1), c = cfa[k];
+          const val = (raw[yy * w + xx] - black[k]) * sc[k];
+          if (val > mx) mx = val;
+          if (c === 0) { r += val; nr++; } else if (c === 1) { g += val; ng++; } else { b += val; nb++; }
+        }
+      }
+    }
+    const o = (by * sw + bx) * 3;
+    S[o] = r / (nr || 1); S[o + 1] = g / (ng || 1); S[o + 2] = b / (nb || 1); M[by * sw + bx] = mx;
+  }
+  return { S, M, sw, sh };
+}
+
+/* ---- 3×3 / 4×4 선형식 풀기 ---- */
+function solveN(A, b, n) {
+  const m = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    [m[c], m[p]] = [m[p], m[c]];
+    if (Math.abs(m[c][c]) < 1e-12) return null;
+    for (let r = 0; r < n; r++) if (r !== c) { const f = m[r][c] / m[c][c]; for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k]; }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+function inv3(a) {
+  const [A, B, C, D, E, F, G, H, I] = a;
+  const det = A * (E * I - F * H) - B * (D * I - F * G) + C * (D * H - E * G);
+  if (Math.abs(det) < 1e-12) return null;
+  return [(E * I - F * H) / det, (C * H - B * I) / det, (B * F - C * E) / det, (F * G - D * I) / det, (A * I - C * G) / det, (C * D - A * F) / det, (D * H - E * G) / det, (B * G - A * H) / det, (A * E - B * D) / det];
+}
+function mul3(a, b) { const o = new Array(9).fill(0); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) o[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j]; return o; }
+function dngCamToSrgb(cm) {
+  const xyzRgb = [0.412453, 0.357580, 0.180423, 0.212671, 0.715160, 0.072169, 0.019334, 0.119193, 0.950227];
+  const camRgb = mul3(cm, xyzRgb);
+  for (let i = 0; i < 3; i++) { const s = camRgb[i * 3] + camRgb[i * 3 + 1] + camRgb[i * 3 + 2]; if (Math.abs(s) > 1e-9) for (let j = 0; j < 3; j++) camRgb[i * 3 + j] /= s; }
+  return inv3(camRgb);
+}
+const srgbToLin = p => (p <= 0.04045 ? p / 12.92 : Math.pow((p + 0.055) / 1.055, 2.4));
+const linToSrgb = x => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+
+/* ---- 미리보기와 맞추기: 자리(배율·왜곡·이동) → 화이트밸런스 → 색 행렬·밝기 곡선 ---- */
+function rawFitPreview(sm, prev, wbTag, C0) {
+  const { S, M, sw, sh } = sm, { w: gw, h: gh, d: P } = prev;
+  const L = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) L[i] = Math.pow(Math.max(0, (S[i * 3] + S[i * 3 + 1] * 2 + S[i * 3 + 2]) / 4), 1 / 2.2);
+  const PL = new Float32Array(gw * gh);
+  for (let i = 0; i < gw * gh; i++) PL[i] = (P[i * 4] + P[i * 4 + 1] + P[i * 4 + 2]) / 765;
+  const samp = (A, x, y, ch = 1, k = 0) => {
+    x = Math.min(sw - 1.001, Math.max(0, x - 0.5)); y = Math.min(sh - 1.001, Math.max(0, y - 0.5));
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = (y0 * sw + x0) * ch + k, j = i + sw * ch;
+    return A[i] * (1 - fx) * (1 - fy) + A[i + ch] * fx * (1 - fy) + A[j] * (1 - fx) * fy + A[j + ch] * fx * fy;
+  };
+  const sig = sw / gw, hd2 = (gw * gw + gh * gh) / 4;
+  const map = (i, j, s, k, tx, ty) => { const du = i + 0.5 - gw / 2, dv = j + 0.5 - gh / 2, f = s * (1 + k * (du * du + dv * dv) / hd2) * sig; return [sw / 2 + du * f + tx * sw, sh / 2 + dv * f + ty * sh]; };
+  const corr = (s, k, tx, ty, step) => {
+    let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (let j = 0; j < gh; j += step) for (let i = 0; i < gw; i += step) {
+      const [x, y] = map(i, j, s, k, tx, ty); const a = samp(L, x, y), b = PL[j * gw + i];
+      n++; sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b;
+    }
+    const cv = sxy / n - (sx / n) * (sy / n), va = sxx / n - (sx / n) ** 2, vb = syy / n - (sy / n) ** 2;
+    return va > 0 && vb > 0 ? cv / Math.sqrt(va * vb) : -1;
+  };
+  let best = [-2, 1, 0, 0, 0];
+  for (let s = 0.70; s <= 1.061; s += 0.02) for (let k = -0.2; k <= 0.201; k += 0.04) { const c = corr(s, k, 0, 0, 5); if (c > best[0]) best = [c, s, k, 0, 0]; }
+  let [c, s, k, tx, ty] = best; let st = [0.01, 0.02, 0.005];
+  c = corr(s, k, tx, ty, 2);
+  for (let rnd = 0; rnd < 4; rnd++) {
+    const base = [s, k, tx, ty];
+    for (const ds of [-1, 0, 1]) for (const dk of [-1, 0, 1]) for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      if (!ds && !dk && !dx && !dy) continue;
+      const q = [base[0] + ds * st[0], base[1] + dk * st[1], base[2] + dx * st[2], base[3] + dy * st[2]];
+      const cc = corr(...q, 2); if (cc > c) { c = cc; [s, k, tx, ty] = q; }
+    }
+    st = st.map(x => x / 2);
+  }
+  if (!(c > 0.8)) return { corr: c };
+  // 대응 칸 모으기 (밋밋한 곳만, 너무 어둡거나 밝은 곳 빼고)
+  const varArr = new Float32Array(gw * gh);
+  for (let j = 1; j < gh - 1; j++) for (let i = 1; i < gw - 1; i++) {
+    let m1 = 0, m2 = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const v = PL[(j + y) * gw + i + x]; m1 += v; m2 += v * v; }
+    varArr[j * gw + i] = m2 / 9 - (m1 / 9) ** 2;
+  }
+  const sorted = Float32Array.from(varArr).sort(); const vth = sorted[Math.floor(sorted.length * 0.6)];
+  const cells = [];
+  for (let j = 1; j < gh - 1; j++) for (let i = 1; i < gw - 1; i++) {
+    const q = j * gw + i; if (varArr[q] > vth) continue;
+    const pr = P[q * 4], pg = P[q * 4 + 1], pb = P[q * 4 + 2];
+    if (Math.max(pr, pg, pb) > 249 || Math.min(pr, pg, pb) < 3) continue;
+    const [x, y] = map(i, j, s, k, tx, ty);
+    if (x < 1 || y < 1 || x > sw - 1 || y > sh - 1) continue;
+    const mx = samp(M, x, y);
+    if (mx > 0.97) continue;
+    cells.push([samp(S, x, y, 3, 0), samp(S, x, y, 3, 1), samp(S, x, y, 3, 2), pr, pg, pb]);
+  }
+  if (cells.length < 200) return { corr: c };
+  // 화이트밸런스: 정보가 없으면 미리보기의 회색 칸에서
+  let g = wbTag;
+  if (!g) {
+    const rr = [], bb = [];
+    for (const q of cells) { const [r0, g0, b0, pr, pg, pb] = q; if (Math.abs(pr - pg) < 5 && Math.abs(pb - pg) < 5 && pg > 30 && pg < 230 && r0 > 1e-4 && b0 > 1e-4) { rr.push(g0 / r0); bb.push(g0 / b0); } }
+    const med = a => { a.sort((x, y) => x - y); return a[a.length >> 1]; };
+    g = rr.length > 30 ? [med(rr), 1, med(bb)] : [1, 1, 1];
+  }
+  const X = cells.map(q => [Math.min(1, q[0] * g[0]), Math.min(1, q[1] * g[1]), Math.min(1, q[2] * g[2])]);
+  // 곡선: 처음엔 sRGB, 맞춰 가며 고쳐요
+  let BX = null, BP = null;
+  const Tinv = p => { if (!BX) return srgbToLin(p / 255); let lo = 0, hi = BP.length - 1; if (p <= BP[0]) return BX[0]; if (p >= BP[hi]) return BX[hi]; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (BP[m] <= p) lo = m; else hi = m; } const f = (p - BP[lo]) / Math.max(1e-6, BP[hi] - BP[lo]); return BX[lo] + f * (BX[hi] - BX[lo]); };
+  let C = C0.slice(), off = [0, 0, 0], resid = 0;
+  const n = cells.length;
+  for (let it = 0; it < 4; it++) {
+    const Y = cells.map(q => [Tinv(q[3]), Tinv(q[4]), Tinv(q[5])]);
+    let num = 0, den = 0;
+    for (let q = 0; q < n; q++) for (let ch = 0; ch < 3; ch++) { num += Y[q][ch]; den += C0[ch * 3] * X[q][0] + C0[ch * 3 + 1] * X[q][1] + C0[ch * 3 + 2] * X[q][2]; }
+    const a = den > 0 ? num / den : 1;
+    let mx2 = 0; for (const x of X) mx2 += (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 3; mx2 /= n;
+    for (let ch = 0; ch < 3; ch++) {
+      const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], bv = [0, 0, 0, 0];
+      let sw2 = 0;
+      for (let q = 0; q < n; q++) {
+        const y = Y[q][ch], wt = 1 / (y + 0.03), w2 = wt * wt, f = [X[q][0], X[q][1], X[q][2], 1];
+        sw2 += w2;
+        for (let r = 0; r < 4; r++) { bv[r] += w2 * f[r] * y; for (let cc = 0; cc < 4; cc++) A[r][cc] += w2 * f[r] * f[cc]; }
+      }
+      const lam = 0.02 * sw2 * mx2;
+      const prior = [a * C0[ch * 3], a * C0[ch * 3 + 1], a * C0[ch * 3 + 2], 0];
+      for (let r = 0; r < 4; r++) { A[r][r] += lam * (r === 3 ? 4 : 1); bv[r] += lam * (r === 3 ? 4 : 1) * prior[r]; }
+      const sol = solveN(A, bv, 4);
+      if (!sol) return { corr: c };
+      C[ch * 3] = sol[0]; C[ch * 3 + 1] = sol[1]; C[ch * 3 + 2] = sol[2]; off[ch] = sol[3];
+    }
+    // 곡선 맞추기 (세 색을 함께, log 구간 중앙값, 늘 오르게)
+    const xs = [], ps = [];
+    for (let q = 0; q < n; q++) for (let ch = 0; ch < 3; ch++) { const v = C[ch * 3] * X[q][0] + C[ch * 3 + 1] * X[q][1] + C[ch * 3 + 2] * X[q][2] + off[ch]; if (v > 1e-4) { xs.push(Math.log(v)); ps.push(cells[q][3 + ch]); } }
+    const ord = xs.map((_, i) => i).sort((i, j) => xs[i] - xs[j]);
+    const lo = xs[ord[Math.floor(ord.length * 0.002)]], hi = xs[ord[Math.floor(ord.length * 0.998)]];
+    const NB = 48, bx = [], bp = [];
+    let qi = 0;
+    for (let b = 0; b < NB; b++) {
+      const e0 = lo + (hi - lo) * b / NB, e1 = lo + (hi - lo) * (b + 1) / NB;
+      const vx = [], vp = [];
+      while (qi < ord.length && xs[ord[qi]] < e1) { if (xs[ord[qi]] >= e0) { vx.push(xs[ord[qi]]); vp.push(ps[ord[qi]]); } qi++; }
+      if (vx.length > 8) { vp.sort((x, y) => x - y); bx.push(Math.exp(vx[vx.length >> 1])); bp.push(vp[vp.length >> 1]); }
+    }
+    if (bx.length < 6) return { corr: c };
+    for (let i = 1; i < bp.length; i++) if (bp[i] < bp[i - 1]) bp[i] = bp[i - 1];
+    BX = [0, ...bx, bx[bx.length - 1] * 1.6]; BP = [0, ...bp, 255];
+    for (let i = 1; i < BX.length; i++) if (BX[i] <= BX[i - 1]) BX[i] = BX[i - 1] + 1e-6;
+    resid = 0; let rn = 0;
+    const T = x => { if (x <= 0) return 0; let a2 = 0, b2 = BX.length - 1; if (x >= BX[b2]) return 255; while (b2 - a2 > 1) { const m = (a2 + b2) >> 1; if (BX[m] <= x) a2 = m; else b2 = m; } return BP[a2] + (x - BX[a2]) / (BX[b2] - BX[a2]) * (BP[b2] - BP[a2]); };
+    for (let q = 0; q < n; q += 3) for (let ch = 0; ch < 3; ch++) { resid += Math.abs(T(C[ch * 3] * X[q][0] + C[ch * 3 + 1] * X[q][1] + C[ch * 3 + 2] * X[q][2] + off[ch]) - cells[q][3 + ch]); rn++; }
+    resid /= rn;
+  }
+  return { corr: c, wb: g, C, off, BX, BP, resid, align: [s, k, tx, ty], cells: n };
+}
+
+/* ---- 미리보기가 없을 때: 행렬 + sRGB 곡선 + 자동 노출 ---- */
+function rawDefaultLook(sm, wb, C0, baseExp = 0) {
+  const { S, sw, sh } = sm;
+  let g = wb;
+  if (!g) { let r = 0, gg = 0, b = 0; for (let i = 0; i < sw * sh; i++) { const m = S[i * 3 + 1]; if (m > 0.02 && m < 0.8) { r += S[i * 3]; gg += m; b += S[i * 3 + 2]; } } g = r > 0 && b > 0 ? [gg / r, 1, gg / b] : [1, 1, 1]; }
+  const Ys = [];
+  for (let i = 0; i < sw * sh; i += 2) { const R = Math.min(1, S[i * 3] * g[0]), G = Math.min(1, S[i * 3 + 1]), B = Math.min(1, S[i * 3 + 2] * g[2]); Ys.push(0.2126 * (C0[0] * R + C0[1] * G + C0[2] * B) + 0.7152 * (C0[3] * R + C0[4] * G + C0[5] * B) + 0.0722 * (C0[6] * R + C0[7] * G + C0[8] * B)); }
+  Ys.sort((a, b) => a - b);
+  const p99 = Ys[Math.floor(Ys.length * 0.99)] || 1;
+  let ev = Math.log2(0.85 / Math.max(1e-4, p99));
+  ev = Math.max(-1, Math.min(3, ev)) + Math.max(-1, Math.min(1, baseExp * 0.5));
+  const k = Math.pow(2, ev);
+  const BX = [], BP = [];
+  for (let i = 0; i <= 64; i++) {
+    const x = (i / 64) * 1.2 / k;
+    let y = linToSrgb(Math.min(1, x * k));
+    y += 0.06 * (y - 0.5) * (1 - Math.abs(2 * y - 1)); // 살짝 대비
+    BX.push(x); BP.push(Math.max(0, Math.min(255, y * 255)));
+  }
+  return { wb: g, C: C0.slice(), off: [0, 0, 0], BX, BP };
+}
+
+/* ---- 그리기: 디모자이크(MHC) → 색 행렬 → 곡선 ---- */
+async function rawRender(info, raw, cfa, black, white, look, { half = false, onProg = () => {} } = {}) {
+  const { crop, w } = info;
+  const { wb, C, off, BX, BP } = look;
+  const g = [wb[0], wb[1] || 1, wb[2]];
+  // 곡선 찾기표
+  let xmax = 0; for (let ch = 0; ch < 3; ch++) xmax = Math.max(xmax, Math.max(0, C[ch * 3]) + Math.max(0, C[ch * 3 + 1]) + Math.max(0, C[ch * 3 + 2]) + Math.max(0, off[ch]));
+  xmax = Math.max(xmax, 1e-3);
+  const NL = 8192, lut = new Uint8Array(NL), ls = (NL - 1) / xmax;
+  for (let i = 0, j = 0; i < NL; i++) {
+    const x = i / ls;
+    while (j < BX.length - 2 && BX[j + 1] < x) j++;
+    let y = x >= BX[BX.length - 1] ? 255 : BP[j] + (x - BX[j]) / Math.max(1e-9, BX[j + 1] - BX[j]) * (BP[j + 1] - BP[j]);
+    lut[i] = Math.max(0, Math.min(255, Math.round(y)));
+  }
+  const K = C.map(v => v * ls / 65535), O = off.map(v => v * ls);
+  const ow = half ? crop.w >> 1 : crop.w, oh = half ? crop.h >> 1 : crop.h;
+  const outA = new Uint8ClampedArray(ow * oh * 4);
+  const HL = 0.92 * 65535, HLr = 1 / (0.08 * 65535);
+  const emit = (o, r, gg, b) => {
+    const m = r > gg ? (r > b ? r : b) : (gg > b ? gg : b);
+    if (m > HL) { const t = Math.min(1, (m - HL) * HLr); r += (m - r) * t; gg += (m - gg) * t; b += (m - b) * t; }
+    let x = K[0] * r + K[1] * gg + K[2] * b + O[0]; outA[o] = x <= 0 ? lut[0] : x >= NL - 1 ? lut[NL - 1] : lut[x | 0];
+    x = K[3] * r + K[4] * gg + K[5] * b + O[1]; outA[o + 1] = x <= 0 ? lut[0] : x >= NL - 1 ? lut[NL - 1] : lut[x | 0];
+    x = K[6] * r + K[7] * gg + K[8] * b + O[2]; outA[o + 2] = x <= 0 ? lut[0] : x >= NL - 1 ? lut[NL - 1] : lut[x | 0];
+    outA[o + 3] = 255;
+  };
+  const tick = async f => { onProg(f); await new Promise(r => setTimeout(r, 0)); };
+  if (info.linear) {
+    const s0 = g[0] * 65535 / (white - black[0]), s1 = g[1] * 65535 / (white - black[0]), s2 = g[2] * 65535 / (white - black[0]);
+    const st = half ? 2 : 1;
+    for (let y = 0; y < oh; y++) {
+      for (let x = 0; x < ow; x++) {
+        const i = ((crop.y + y * st) * w + crop.x + x * st) * 3;
+        const cl = v => (v < 0 ? 0 : v > 65535 ? 65535 : v);
+        emit((y * ow + x) * 4, cl((raw[i] - black[0]) * s0), cl((raw[i + 1] - black[0]) * s1), cl((raw[i + 2] - black[0]) * s2));
+      }
+      if (y % 256 === 255) await tick(y / oh);
+    }
+    return { w: ow, h: oh, data: outA };
+  }
+  const scale = [0, 1, 2, 3].map(k => g[cfa[k]] * 65535 / Math.max(1, white - black[k]));
+  if (half) {
+    for (let y = 0; y < oh; y++) {
+      for (let x = 0; x < ow; x++) {
+        const yy = crop.y + y * 2, xx = crop.x + x * 2;
+        const v = [0, 0, 0], n = [0, 0, 0];
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+          const k = ((yy + dy) & 1) * 2 + ((xx + dx) & 1);
+          let q = (raw[(yy + dy) * w + xx + dx] - black[k]) * scale[k]; q = q < 0 ? 0 : q > 65535 ? 65535 : q;
+          v[cfa[k]] += q; n[cfa[k]]++;
+        }
+        emit((y * ow + x) * 4, v[0] / n[0], v[1] / n[1], v[2] / n[2]);
+      }
+      if (y % 256 === 255) await tick(y / oh);
+    }
+    return { w: ow, h: oh, data: outA };
+  }
+  // 가장자리 2칸을 거울로 늘린 균형 맞춘 센서 값
+  const PW = crop.w + 4, PH = crop.h + 4;
+  const Pb = new Uint16Array(PW * PH);
+  const rh = info.h, rw = info.w;
+  const refl = (v, lo, n) => { let t = v - lo; if (t < 0) t = -t; if (t >= n) t = 2 * n - 2 - t; return lo + t; };
+  for (let y = -2; y < crop.h + 2; y++) {
+    const yy = crop.y + y >= 0 && crop.y + y < rh ? crop.y + y : refl(crop.y + y, 0, rh);
+    const yr = (y + 2) * PW;
+    for (let x = -2; x < crop.w + 2; x++) {
+      const xx0 = crop.x + x;
+      const xx = xx0 >= 0 && xx0 < rw ? xx0 : refl(xx0, 0, rw);
+      const k = (yy & 1) * 2 + (xx & 1);
+      const q = (raw[yy * rw + xx] - black[k]) * scale[k];
+      Pb[yr + x + 2] = q < 0 ? 0 : q > 65535 ? 65535 : q;
+    }
+    if (y % 512 === 511) await tick(0.1 * y / crop.h);
+  }
+  // 색 종류: 0 R, 2 B, 3 = 가로 이웃이 R인 G, 4 = 가로 이웃이 B인 G
+  const cAt = (x, y) => cfa[((crop.y + y) & 1) * 2 + ((crop.x + x) & 1)];
+  const typ = new Uint8Array(4);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { const c = cAt(x, y); typ[y * 2 + x] = c !== 1 ? c : cAt(x + 1, y) === 0 ? 3 : 4; }
+  const W2 = PW * 2;
+  for (let y = 0; y < oh; y++) {
+    const t0 = typ[(y & 1) * 2], t1 = typ[(y & 1) * 2 + 1];
+    let i = (y + 2) * PW + 2, o = y * ow * 4;
+    for (let x = 0; x < ow; x++, i++, o += 4) {
+      const t = x & 1 ? t1 : t0;
+      const v = Pb[i];
+      let r, gg, b;
+      if (t === 0 || t === 2) {
+        const cross = Pb[i - 1] + Pb[i + 1] + Pb[i - PW] + Pb[i + PW];
+        const far = Pb[i - 2] + Pb[i + 2] + Pb[i - W2] + Pb[i + W2];
+        const diag = Pb[i - PW - 1] + Pb[i - PW + 1] + Pb[i + PW - 1] + Pb[i + PW + 1];
+        gg = (4 * v + 2 * cross - far) * 0.125;
+        const other = (6 * v + 2 * diag - 1.5 * far) * 0.125;
+        if (t === 0) { r = v; b = other; } else { b = v; r = other; }
+      } else {
+        const diag = Pb[i - PW - 1] + Pb[i - PW + 1] + Pb[i + PW - 1] + Pb[i + PW + 1];
+        const hz = (5 * v + 4 * (Pb[i - 1] + Pb[i + 1]) - diag - (Pb[i - 2] + Pb[i + 2]) + 0.5 * (Pb[i - W2] + Pb[i + W2])) * 0.125;
+        const vt = (5 * v + 4 * (Pb[i - PW] + Pb[i + PW]) - diag - (Pb[i - W2] + Pb[i + W2]) + 0.5 * (Pb[i - 2] + Pb[i + 2])) * 0.125;
+        gg = v;
+        if (t === 3) { r = hz; b = vt; } else { b = hz; r = vt; }
+      }
+      emit(o, r < 0 ? 0 : r > 65535 ? 65535 : r, gg < 0 ? 0 : gg > 65535 ? 65535 : gg, b < 0 ? 0 : b > 65535 ? 65535 : b);
+    }
+    if (y % 128 === 127) await tick(0.1 + 0.9 * y / oh);
+  }
+  return { w: ow, h: oh, data: outA };
+}
+
+/* ---- 한 번에: RAW → 그림 ({w,h,data}) ---- */
+async function rawDevelop(u8, { half = false, onProg = () => {}, preview = null } = {}) {
+  const info = rawProbe(u8);
+  if (!info || !info.ok) return { fail: info && info.unsupported ? 'method' : 'format', info };
+  const raw = await rawDecode(info, f => onProg(0.35 * f));
+  let white = info.white;
+  if (!white) { let m = 0; for (let i = 0; i < raw.length; i += 7) if (raw[i] > m) m = raw[i]; white = m || (1 << info.bps) - 1; }
+  let black = info.black;
+  if (!black) {
+    // 모르면 아주 어두운 쪽 값으로 (미리보기와 맞출 때 남은 차이는 보정돼요)
+    const h = new Uint32Array(65536); let n = 0; for (let i = 0; i < raw.length; i += 13) { h[raw[i]]++; n++; }
+    let acc = 0, v = 0; for (; v < 65536; v++) { acc += h[v]; if (acc > n * 0.0005) break; }
+    black = [v, v, v, v];
+  }
+  let cfa = info.cfa;
+  if (!cfa && !info.linear) {
+    // 캐논 등: 초록 두 칸은 대각선으로 비슷해요
+    const s = [0, 0, 0, 0]; const { crop } = info;
+    for (let y = crop.y; y < crop.y + crop.h; y += 7) for (let x = crop.x; x < crop.x + crop.w; x += 5) s[(y & 1) * 2 + (x & 1)] += raw[y * info.w + x] - black[(y & 1) * 2 + (x & 1)];
+    cfa = Math.abs(s[0] - s[3]) < Math.abs(s[1] - s[2]) ? [1, 0, 2, 1] : [0, 1, 1, 2];
+    info.cfaGuess = true;
+  }
+  const sm = rawSmall(info, raw, cfa || [0, 1, 1, 2], black, white);
+  const C0 = info.cm ? (dngCamToSrgb(info.cm) || RAWC0) : RAWC0;
+  let look = null, how = 'default';
+  if (preview) {
+    let fit = rawFitPreview(sm, preview, info.wb, C0);
+    if (info.cfaGuess && fit.C) {
+      // R·B 자리가 바뀌었을 수도 있어요: 반대로도 맞춰 보고 더 잘 맞는 쪽
+      const alt = cfa[0] === 1 ? [1, 2, 0, 1] : [2, 1, 1, 0];
+      const sm2 = rawSmall(info, raw, alt, black, white);
+      const fit2 = rawFitPreview(sm2, preview, info.wb, C0);
+      if (fit2.C && fit2.resid < fit.resid) { fit = fit2; cfa = alt; }
+    }
+    if (fit.C) { look = fit; how = 'preview'; }
+    else if (fit.corr !== undefined && fit.corr < 0.8) return { fail: 'mismatch', info, corr: fit.corr };
+  }
+  if (!look) { look = rawDefaultLook(sm, info.wb, C0, info.baseExp || 0); how = info.cm ? 'dng' : 'default'; }
+  onProg(0.4);
+  const img = await rawRender(info, raw, cfa, black, white, look, { half, onProg: f => onProg(0.4 + 0.6 * f) });
+  return { img, info, how, look };
+}
+
+/* ---- RAW: 미리보기로 쓸지, 센서 데이터로 현상할지 ---- */
+async function rawPreviewGrid(jpg, gw = 400) {
+  const bmp = await createImageBitmap(new Blob([jpegStripApp1(jpg)], { type: 'image/jpeg' }));
+  gw = Math.min(gw, bmp.width); const gh = Math.max(8, Math.round(gw * bmp.height / bmp.width));
+  const c = canvasOf(gw, gh), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, gw, gh);
+  bmp.close && bmp.close();
+  const d = g.getImageData(0, 0, gw, gh).data; c.width = c.height = 0;
+  return { w: gw, h: gh, d };
+}
+function rawPlan(u8) {
+  const { list, meta } = rawFind(u8);
+  let info = null; try { info = rawProbe(u8); } catch (e) { console.warn(e); }
+  const j = list[0];
+  const canDev = !!(info && info.ok);
+  let sw = canDev && info.crop && info.crop.w ? info.crop.w : 0, sh = canDev && info.crop && info.crop.h ? info.crop.h : 0;
+  if (canDev && info.sensor) { sw = info.sensor.r - info.sensor.l + 1; sh = info.sensor.b - info.sensor.t + 1; }
+  if (!sw && meta.pw && meta.ph) { sw = meta.pw; sh = meta.ph; }
+  const pa = j ? j.w * j.h : 0;
+  const full = !!j && (sw ? pa >= sw * sh * 0.9 : pa >= 3e6);
+  const o = meta.orientation || 1;
+  return { list, meta, info, j, canDev, full, sw, sh, o, prev: j ? { w: j.w, h: j.h } : null };
+}
+// 고른 방식(auto·develop·jpeg)과 크기로 무엇을 쓸지
+function rawChoose(plan, mode = 'auto', maxEdge = 0) {
+  if (mode === 'jpeg' && plan.j) return 'jpeg';
+  if (!plan.canDev) return 'jpeg';
+  if (mode === 'develop') return 'develop';
+  if (plan.full) return 'jpeg';
+  if (maxEdge && plan.j && Math.max(plan.j.w, plan.j.h) >= maxEdge) return 'jpeg';
+  return plan.j ? 'develop' : 'develop';
+}
+async function rawDevelopPicture(u8, plan, { maxEdge = 0, onProg = () => {} } = {}) {
+  const area = plan.sw * plan.sh;
+  const half = (area && area > CANVAS_MAX) || (maxEdge && plan.sw && maxEdge <= Math.max(plan.sw, plan.sh) / 2);
+  const preview = plan.j ? await rawPreviewGrid(u8.slice(plan.j.s, plan.j.end)) : null;
+  const r = await rawDevelop(u8, { half, preview, onProg });
+  if (!r.img) return null;
+  const c = canvasOf(r.img.w, r.img.h);
+  c.getContext('2d').putImageData(new ImageData(r.img.data, r.img.w, r.img.h), 0, 0);
+  return { canvas: c, how: r.how, half: half && !(maxEdge && maxEdge <= Math.max(plan.sw, plan.sh) / 2) };
+}
+
 const KINDS = {
   pdf: { label: 'PDF', exts: ['pdf'] },
   image: { label: '그림', exts: ['png', 'jpg', 'jpeg', 'jfif', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif', 'tif', 'tiff', 'svg', 'ico'] },
@@ -4376,9 +5138,9 @@ const TARGETS = {
 };
 const FMT = { avif: 'AVIF', tiff: 'TIFF', gif: 'GIF', ico: 'ICO', odt: 'ODT', ods: 'ODS', rtf: 'RTF', epub: 'EPUB', pdf: 'PDF', pptx: 'PPTX', docx: 'DOCX', hwpx: 'HWPX', png: 'PNG', jpg: 'JPG', webp: 'WebP', bmp: 'BMP', txt: 'TXT', md: 'MD', csv: 'CSV', tsv: 'TSV', json: 'JSON', xlsx: 'XLSX', html: 'HTML' };
 const FMT_NOTE = {
-  'raw>jpg': '카메라가 RAW 안에 넣어 둔 JPEG를 다시 압축하지 않고 꺼내요. 대부분 원본 크기이고, 촬영 정보와 방향도 넣어요',
-  'raw>png': 'RAW 안의 JPEG로 만들어요. 화이트밸런스·노출을 다시 계산하는 RAW 현상은 아니에요',
-  'raw>tiff': 'RAW 안의 JPEG로 만들어요. 화이트밸런스·노출을 다시 계산하는 RAW 현상은 아니에요',
+  'raw>jpg': 'RAW 안의 JPEG가 원본 크기면 다시 압축하지 않고 꺼내요. 작은 미리보기뿐이면 센서 데이터를 직접 현상해 원본 크기로 만들고, 색은 카메라 미리보기에 맞춰요. 촬영 정보와 방향도 넣어요',
+  'raw>png': 'RAW 안의 원본 크기 JPEG로 만들거나, 미리보기가 작으면 센서 데이터를 현상해요. 색·밝기는 카메라에 맞춰요',
+  'raw>tiff': 'RAW 안의 원본 크기 JPEG로 만들거나, 미리보기가 작으면 센서 데이터를 현상해요. 색·밝기는 카메라에 맞춰요',
   'image>gif': '256색으로 줄여요. 사진은 색이 거칠어질 수 있어요',
   'image>ico': '16·32·48·64·128·256px 아이콘을 한 파일에 담아요',
   'image>tiff': '압축(Deflate)한 TIFF로 저장해요. 투명도는 그대로예요',
@@ -4541,7 +5303,7 @@ async function zipResults(list, name) {
 
 /* ================= 변환 탭 화면 ================= */
 const CV = { items: [], results: [], busy: false };
-const CONV_DEF = { dpi: 200, quality: 0.9, paper: 'a4', orient: 'auto', merge: false, bom: true, maxEdge: 0, exif: true };
+const CONV_DEF = { dpi: 200, quality: 0.9, paper: 'a4', orient: 'auto', merge: false, bom: true, maxEdge: 0, exif: true, raw: 'auto' };
 const convOpt = () => ({ ...CONV_DEF, ...(st.conv && typeof st.conv === 'object' ? st.conv : {}) });
 const setConvOpt = (k, v) => { st.conv = { ...convOpt(), [k]: v }; saveSettings(); renderConv(); };
 let mode = 'org';
@@ -4566,7 +5328,7 @@ async function addConvFiles(files) {
     const it = { id: nid('c'), name: f.name, size: f.size, kind, mime: f.type || mimeOfExt(extOf(f.name)), bytes: new Uint8Array(await f.arrayBuffer()), target: DEFAULT_TARGET[kind], status: 'ready', msg: '' };
     if (!TARGETS[kind].includes(it.target)) it.target = TARGETS[kind][0];
     CV.items.push(it);
-    if (kind === 'image' || kind === 'raw') pictureInfo(it).then(inf => { it.info = inf.err ? '' : [inf.w && inf.h ? `${inf.w}×${inf.h}` : '', inf.pages > 1 ? `${inf.pages}쪽` : '', metaLine(inf.meta)].filter(Boolean).join(' · '); if (inf.err) { it.status = 'err'; it.msg = inf.err; } it.hasMeta = !!(inf.meta && (inf.meta.make || inf.meta.model || inf.meta.date)); renderConv(); });
+    if (kind === 'image' || kind === 'raw') pictureInfo(it).then(inf => { it.rawDev = !!inf.dev; it.info = inf.err ? '' : [inf.w && inf.h ? `${inf.w}×${inf.h}` : '', inf.note || '', inf.pages > 1 ? `${inf.pages}쪽` : '', metaLine(inf.meta)].filter(Boolean).join(' · '); if (inf.err) { it.status = 'err'; it.msg = inf.err; } it.hasMeta = !!(inf.meta && (inf.meta.make || inf.meta.model || inf.meta.date)); renderConv(); });
   }
   if (bad.length) toast(`${bad.length}개는 바꿀 수 없는 형식이에요 (${bad.slice(0, 2).join(', ')}${bad.length > 2 ? ' 외' : ''})`, null, 7000);
   renderConv();
@@ -4604,7 +5366,9 @@ function renderConv() {
   const multi = nmap.size > 1;
   $('#convNote').innerHTML = [...nmap.values()].map(t => `<span class="nline">${esc(multi ? t : t.slice(t.indexOf(': ') + 2))}</span>`).join('');
   const pageImg = CV.items.some(it => it.kind === 'pdf' && ['png', 'jpg', 'webp', 'pptx', 'docx', 'hwpx', 'pdf'].includes(it.target));
-  const quality = CV.items.some(it => ['jpg', 'webp', 'avif'].includes(it.target) && !(it.target === 'jpg' && (it.kind === 'raw' || /\.(jpe?g|jfif)$/i.test(it.name)) && !+o.maxEdge));
+  const rawPassUI = it => it.kind === 'raw' && (o.raw === 'jpeg' || (o.raw !== 'develop' && !it.rawDev));
+  const quality = CV.items.some(it => ['jpg', 'webp', 'avif'].includes(it.target) && !(it.target === 'jpg' && (rawPassUI(it) || /\.(jpe?g|jfif)$/i.test(it.name)) && !+o.maxEdge));
+  const rawOpt = CV.items.some(it => it.kind === 'raw');
   const picSize = CV.items.some(it => (it.kind === 'image' || it.kind === 'raw'));
   const exifOpt = CV.items.some(it => (it.kind === 'raw' || it.hasMeta) && it.target === 'jpg');
   const paper = CV.items.some(it => !['pdf', 'image'].includes(it.kind) && ['pdf', 'docx', 'hwpx'].includes(it.target)) || CV.items.some(it => it.kind === 'pdf' && ['txt', 'md'].includes(it.target) && false);
@@ -4614,6 +5378,7 @@ function renderConv() {
   if (pageImg) parts.push(`<div class="fld"><span>해상도</span><div class="seg full" data-o="dpi">${[150, 200, 300].map(v => `<button data-v="${v}" aria-pressed="${o.dpi === v}">${v} dpi</button>`).join('')}</div></div>`);
   if (quality) parts.push(`<label class="fld">그림 품질 <span class="readout">${Math.round(o.quality * 100)}%</span><input type="range" min="0.5" max="1" step="0.05" value="${o.quality}" data-o="quality"></label>`);
   if (paper) parts.push(`<div class="row"><label class="fld">용지<select data-o="paper">${[['a4', 'A4'], ['b5', 'B5'], ['letter', 'Letter'], ['a3', 'A3'], ['source', '원본 문서 크기']].map(([v, l]) => `<option value="${v}"${o.paper === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="fld"><span>방향</span><div class="seg full" data-o="orient">${[['auto', '자동'], ['portrait', '세로'], ['landscape', '가로']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${o.orient === v}">${l}</button>`).join('')}</div></div></div>`);
+  if (rawOpt) parts.push(`<div class="fld"><span>RAW 처리</span><div class="seg full" data-o="raw">${[['auto', '자동'], ['develop', '항상 현상'], ['jpeg', '카메라 JPEG']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${(o.raw || 'auto') === v}">${l}</button>`).join('')}</div><small class="hint">자동: RAW 안의 JPEG가 원본 크기면 그대로 꺼내고, 작은 미리보기뿐이면 센서 데이터를 현상해요</small></div>`);
   if (picSize) parts.push(`<div class="fld"><span>그림 크기 (긴 변)</span><div class="seg full" data-o="maxEdge">${[[0, '원본'], [3840, '3840'], [2560, '2560'], [1920, '1920'], [1280, '1280']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${(+o.maxEdge || 0) === v}">${l}</button>`).join('')}</div></div>`);
   if (exifOpt) parts.push(`<label class="switch"><span>촬영 정보 남기기 (카메라·노출·날짜, 위치는 빼요)</span><input type="checkbox" data-o="exif"${o.exif !== false ? ' checked' : ''}></label>`);
   if (bom) parts.push(`<label class="switch"><span>엑셀에서 한글이 안 깨지게 저장</span><input type="checkbox" data-o="bom"${o.bom ? ' checked' : ''}></label>`);
@@ -6417,6 +7182,23 @@ function GuideKit(cfg) {
 .gd-tip b{color:var(--ink);font-weight:500}
 .gd-next{display:flex;justify-content:space-between;gap:8px;margin-top:32px;padding-top:16px;border-top:1px solid var(--line)}
 .gd-next button{height:40px;padding:0 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);font:14px var(--sans);cursor:pointer}
+.gd-vid{margin:12px 0 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#111}
+.gd-vid>button{position:relative;display:block;width:100%;padding:0;border:0;background:#111;cursor:pointer}
+.gd-vid img,.gd-vid video{display:block;width:100%;height:auto}
+.gd-vid .pl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:99px;background:rgba(0,0,0,.74);color:#fff;font:500 14px/1 var(--sans);white-space:nowrap}
+.gd-vid .pl svg{width:16px;height:16px}
+.gd-vid>button:hover .pl{background:${A}}
+.gd-vid figcaption{padding:10px 14px;background:var(--raised);border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.gd-vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0}
+.gd-vcard{display:grid;gap:8px;padding:0 0 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);color:var(--ink);font:500 14px/1.35 var(--sans);text-align:left;cursor:pointer}
+.gd-vcard:hover{border-color:${A}}
+.gd-vcard img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#111}
+.gd-vcard span{padding:0 12px}
+.gd-vcard small{display:block;margin-top:2px;color:var(--ink3);font:400 12px var(--sans)}
+.gd-vmodal{position:fixed;inset:0;z-index:960;display:grid;place-items:center;align-content:center;gap:10px;padding:16px;background:rgba(0,0,0,.84)}
+.gd-vmodal video{display:block;max-width:min(1280px,100%);max-height:calc(100vh - 96px);border-radius:10px;background:#000}
+.gd-vmodal .t{color:#fff;font:500 15px var(--sans);text-align:center}
+.gd-vmodal .t small{display:block;opacity:.7;font-size:13px;margin-top:2px}
 .gd-zoom{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.8);cursor:zoom-out}
 .gd-zoom img{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .gd-hole{position:fixed;z-index:1000;border-radius:10px;box-shadow:0 0 0 9999px rgba(12,12,12,.55);outline:2px solid ${A};outline-offset:2px;pointer-events:none;transition:left .2s,top .2s,width .2s,height .2s}
@@ -6467,6 +7249,8 @@ function GuideKit(cfg) {
       if (b.h) h += `<h4 class="gd-h4">${e(b.h)}</h4>`;
       if (b.steps) h += `<ol class="gd-steps">${b.steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
       if (b.img) { const dm = (cfg.dims || {})[b.img] || [b.w || 1280, b.hgt || 800]; h += `<figure class="gd-fig"${dm[1] > dm[0] ? ` style="max-width:${Math.min(420, Math.max(320, dm[0]))}px"` : dm[0] < 700 ? ` style="max-width:${Math.max(320, dm[0])}px"` : ''}><img src="${e(cfg.base + b.img)}" alt="${e(b.alt || b.h || s.title)}" loading="lazy" width="${dm[0]}" height="${dm[1]}">${b.legend || b.cap ? `<figcaption>${b.cap ? `<p style="margin:0 0 ${b.legend ? 8 : 0}px">${b.cap}</p>` : ''}${b.legend ? `<ol class="gd-legend">${b.legend.map((x, n) => `<li><span class="b">${n + 1}</span><span>${x}</span></li>`).join('')}</ol>` : ''}</figcaption>` : ''}</figure>`; }
+      if (b.video) { const v = (cfg.videos || {})[b.video] || {}; h += `<figure class="gd-vid"><button type="button" data-vplay="${e(b.video)}" aria-label="${e((v.label || '') + ' 동작 영상 보기')}"><img src="${e(cfg.base + 'v_' + b.video + '.jpg')}" alt="" loading="lazy"><span class="pl">${PLAY}동작 영상 보기${v.dur ? ` · ${v.dur}초` : ''}</span></button>${b.cap || v.cap ? `<figcaption>${b.cap || v.cap}</figcaption>` : ''}</figure>`; }
+      if (b.vgrid) h += `<div class="gd-vgrid">${b.vgrid.map(id => { const v = (cfg.videos || {})[id] || {}; return `<button type="button" class="gd-vcard" data-vmodal="${e(id)}"><img src="${e(cfg.base + 'v_' + id + '.jpg')}" alt="" loading="lazy"><span>${e(v.label || id)}<small>${e(v.sub || '')}${v.dur ? ` · ${v.dur}초` : ''}</small></span></button>`; }).join('')}</div>`;
       if (b.tip) h += `<p class="gd-tip">${b.tip}</p>`;
       if (b.raw) h += b.raw;
     }
@@ -6489,11 +7273,14 @@ function GuideKit(cfg) {
     if (t.closest('[data-gd=close]')) return close();
     const sb = t.closest('[data-sec]'); if (sb) { cur = sb.dataset.sec; renderNav(); renderSec(); return; }
     const tb = t.closest('[data-tour]'); if (tb) { close(); setTimeout(() => startTour(tb.dataset.tour), 260); return; }
+    const vp = t.closest('[data-vplay]'); if (vp) { const id = vp.dataset.vplay, img = vp.querySelector('img'); const vd = document.createElement('video'); vd.src = cfg.base + 'v_' + id + '.mp4'; vd.poster = img ? img.src : ''; vd.autoplay = true; vd.muted = true; vd.loop = true; vd.controls = true; vd.playsInline = true; vd.setAttribute('playsinline', ''); vp.replaceWith(vd); vd.play().catch(() => {}); return; }
+    const vm = t.closest('[data-vmodal]'); if (vm) { const id = vm.dataset.vmodal, v = (cfg.videos || {})[id] || {}; const z = document.createElement('div'); z.className = 'gd-vmodal'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-label', (v.label || '') + ' 동작 영상'); z.innerHTML = `<video src="${e(cfg.base + 'v_' + id + '.mp4')}" poster="${e(cfg.base + 'v_' + id + '.jpg')}" autoplay muted loop controls playsinline></video><div class="t">${e(v.label || '')}${v.sec ? `<small>설명은 ‘${e(v.secTitle || '')}’ 장에 있어요 · 바깥을 누르면 닫혀요</small>` : '<small>바깥을 누르면 닫혀요</small>'}</div>`; z.addEventListener('click', ev2 => { if (ev2.target === z) z.remove(); }); document.body.appendChild(z); const vv = z.querySelector('video'); vv.play().catch(() => {}); return; }
     const im = t.closest('.gd-fig img'); if (im) { const z = document.createElement('div'); z.className = 'gd-zoom'; z.innerHTML = `<img src="${e(im.getAttribute('src'))}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); return; }
     const act = t.closest('[data-gd-act]'); if (act && cfg.actions && cfg.actions[act.dataset.gdAct]) cfg.actions[act.dataset.gdAct](act);
   });
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape') return;
+    const vz = document.querySelector('.gd-vmodal'); if (vz) { vz.remove(); ev.stopImmediatePropagation(); return; }
     const z = document.querySelector('.gd-zoom'); if (z) { z.remove(); ev.stopImmediatePropagation(); return; }
     if (T) { ev.stopImmediatePropagation(); endTour(); return; }
     if (sheet.classList.contains('on')) { ev.stopImmediatePropagation(); close(); }
@@ -6589,6 +7376,7 @@ const PDF_SECTIONS = () => [
       { h: '기본 흐름', steps: ['PDF나 이미지를 넣어요. 여러 개를 넣으면 넣은 순서대로 이어 붙어요', '정리·규격 탭에서 기준 크기를 고르고 순서를 정리해요', '필요하면 편집 탭에서 글자·서명·쪽번호를 넣어요', '오른쪽 위 <b>내보내기</b>로 PDF·PPTX·DOCX·HWPX·그림으로 저장해요'] },
       { tip: '<b>파일은 서버로 올라가지 않아요.</b> 설정(기준 크기, 프리셋, 서명 등)만 내 계정에 저장돼서 다른 기기에서도 같게 쓸 수 있어요.' },
     ] },
+  { id: 'videos', group: '시작', title: '동작 영상 모음', lead: '보고 싶은 기능을 누르면 영상이 떠요. 각 장 맨 위에도 같은 영상이 있어요.', blocks: [{ vgrid: ['size-unify', 'reorder', 'edit', 'password', 'convert', 'photo-raw', 'rightclick', 'radial', 'desktop-rightclick', 'desktop-hotkey'] }] },
   { id: 'install', group: '시작', title: '설치·여는 법', lead: '링크로 바로 쓰거나, 윈도우·맥에서는 따로 창이 있는 앱으로 설치할 수 있어요.',
     html: GD_INSTALL === 'available' ? '<button type="button" class="gd-try" data-gd-act="install">PC 앱으로 설치</button>' : GD_INSTALL === 'installed' || GD_INSTALL === 'app' ? '<p class="gd-tip"><b>이미 이 PC에 앱으로 설치돼 있어요.</b></p>' : '',
     blocks: [
@@ -6601,6 +7389,7 @@ const PDF_SECTIONS = () => [
   { id: 'size', group: '정리·규격', title: '크기 통일', lead: '비율은 그대로 두고 모든 쪽을 한 크기로 맞춰요. 미리캔버스 PDF와 PPTX 내보내기처럼 크기가 다른 발표자료를 합칠 때 좋아요.',
     tours: [{ id: 'org', label: '화면에서 따라 해보기' }],
     blocks: [
+      { video: 'size-unify' },
       { img: 'p02_org.jpg', legend: ['<b>요약</b>: 쪽 수, 크기 종류, 맞춰질 쪽 수. 막대는 크기별 비율이에요', '<b>빨간 재단 표시</b>가 있는 쪽은 기준과 크기가 달라서 맞춰질 쪽이에요. 아래에 원래 크기가 보여요', '<b>기준 크기</b>. 기본은 가장 많이 쓰인 크기예요', '<b>맞추는 방식</b>과 <b>방향</b>', '<b>결과·원본</b>을 번갈아 봐요', '<b>내보내기</b>'] },
       { h: '맞추는 순서', steps: ['<b>기준 크기</b>를 골라요. 가장 많이 쓰인 크기, 첫 페이지, 가장 큰 페이지, 16:9·4:3·16:10 슬라이드, A4·A3·B5·Letter, 직접 입력(mm·px)이 있어요', '<b>맞추는 방식</b>: <b>전체가 보이게</b>는 비율을 지키고 남는 곳을 배경색으로 채워요. <b>빈틈 없이 채우기</b>는 가장자리가 조금 잘려요', '<b>방향</b>: 페이지별 자동은 가로 쪽은 가로로, 세로 쪽은 세로로 맞춰요. 모두 세로·모두 가로로 고정할 수도 있어요', '맨 위 <b>결과</b>로 맞춘 모습을 확인하고 내보내요'] },
       { h: '세부 설정', img: 'p04_panel.jpg', w: 640, hgt: 760, legend: ['<b>기준점</b>: 남는 공간이 생길 때 어디에 붙일지 (9칸)', '<b>여백</b>(mm): 가장자리 여백', '<b>배경색</b>: 남는 곳을 채울 색', '<b>작은 페이지도 크게 맞추기</b>: 끄면 작은 쪽은 원래 크기로 가운데에 둬요', '<b>적용할 페이지</b>: 정리 탭에서 고른 쪽만 맞출 수도 있어요', '<b>작업 프리셋</b>: 지금 설정을 저장해 두고 한 번에 불러와요'] },
@@ -6608,6 +7397,7 @@ const PDF_SECTIONS = () => [
     ] },
   { id: 'order', group: '정리·규격', title: '순서 바꾸기·쪽 다루기', lead: '쪽을 끌어서 옮기고, 여러 쪽을 골라 한꺼번에 돌리거나 지워요.',
     blocks: [
+      { video: 'reorder' },
       { h: '끌어서 옮기기', img: 'p05_drag.jpg', cap: '쪽을 잡고 끌면 넣을 자리에 세로 막대가 보여요. 여러 쪽을 고른 뒤 끌면 한꺼번에 옮겨져요. 아이패드는 길게 눌렀다가 끌어요.' },
       { h: '도구줄', img: 'p03_tools.jpg', w: 1280, hgt: 120, legend: ['<b>전체 선택</b>', '<b>왼쪽·오른쪽 회전</b>', '<b>복제·삭제·빈 페이지</b>', '<b>잘라내기·복사·붙여넣기</b>', '<b>앞으로·뒤로·위치로 이동</b>', '<b>정렬·선택</b>: 순서 뒤집기, 파일 순 정렬, 홀수·짝수 쪽 고르기, 범위로 고르기, 양면 스캔 합치기', '<b>실행 취소·다시 실행</b>', '<b>썸네일 크기·격자/목록·단축키</b>'] },
       { h: '고르는 법', steps: ['쪽을 누르면 하나가 골라져요', `${K('Shift')}+누르기로 범위, ${K('Ctrl')}+누르기로 하나씩 더 골라요`, '정렬·선택 메뉴에서 홀수 쪽·짝수 쪽·범위(예: 1-3, 7)로 고를 수 있어요', '각 쪽 오른쪽 위 확대 버튼이나 Enter로 크게 봐요'] },
@@ -6616,6 +7406,7 @@ const PDF_SECTIONS = () => [
   { id: 'export', group: '정리·규격', title: '내보내기·비밀번호', lead: 'PDF는 글자 선택과 링크가 그대로 남아요. 다른 형식은 페이지 모양 그대로 옮겨요.',
     tours: [{ id: 'export', label: '화면에서 따라 해보기' }],
     blocks: [
+      { video: 'password' },
       { img: 'p06_export.jpg', w: 640, hgt: 760, legend: ['<b>형식</b>: PDF, PPTX(쪽마다 슬라이드), DOCX, HWPX(한글), PNG, JPG(여러 장이면 zip)', '<b>파일 이름</b>. 설정의 파일 이름 규칙으로 정해져요', '<b>비밀번호 걸기</b>(PDF만): 열 때 비밀번호와 인쇄·복사·고치기 막기', '<b>내보낼 페이지</b>: 전체 또는 고른 쪽만', '<b>저장</b>'] },
       { h: '비밀번호 걸기', steps: ['내보내기에서 형식을 <b>PDF</b>로 둬요', '<b>비밀번호 걸기</b>를 켜고 열 때 비밀번호를 두 번 넣어요', '필요하면 인쇄·글자 복사·고치기를 막아요. 열 때 비밀번호를 비우고 막기만 할 수도 있어요', '<b>저장</b>을 누르면 AES-256으로 잠긴 PDF가 저장돼요'], tip: '<b>비밀번호를 잊으면 열 수 없어요.</b> 원본 파일은 바뀌지 않아요.' },
       { tip: 'PPTX·DOCX·HWPX로 내보내면 원본과 똑같이 보이지만 글자는 그림이에요. 글자를 고칠 수 있는 문서가 필요하면 원래 파일(워드·한글)을 <b>변환</b> 탭에서 바꾸세요.' },
@@ -6623,6 +7414,7 @@ const PDF_SECTIONS = () => [
   { id: 'edit', group: '편집', title: '편집 탭 둘러보기', lead: '원본 위에 바로 고치고, 결과는 내보낼 때 들어가요. 고친 내용은 실행 취소(Ctrl+Z)로 되돌릴 수 있어요.',
     tours: [{ id: 'edit', label: '화면에서 따라 해보기 (편집)' }],
     blocks: [
+      { video: 'edit' },
       { img: 'p07_edit.jpg', legend: ['<b>도구</b>: 내용 고치기, 문서에 반영, 새 파일로 만들기', '<b>쪽 이동</b>. 키보드 ← → 도 돼요', '<b>작업 화면</b>. 여기에 바로 쓰고 그려요', '<b>쪽 목록</b>. 고친 쪽에는 점이 붙어요', '<b>도구 설정</b>: 크기·색 같은 옵션과 고른 표시의 속성', '<b>내보내기</b>'] },
       { h: '표시 고르고 옮기기', steps: ['<b>선택·옮기기</b> 도구로 표시를 눌러 고르고 끌어서 옮겨요', '네모·동그라미·그림·가리기는 모서리 손잡이로 크기를 바꿔요', `고른 표시는 ${K('Delete')}로 지우고, 글자는 두 번 눌러 고쳐요`, '오른쪽 설정에서 색·크기·내용을 바꿀 수 있어요'] },
       { h: '저장 방식', tip: '<b>그려 넣기</b>(기본)는 페이지에 그대로 그려 넣어서 받는 사람이 지울 수 없어요. <b>고칠 수 있는 주석</b>을 고르면 Acrobat·미리보기 같은 앱에서 주석으로 고치거나 지울 수 있어요. 가리기와 양식은 항상 그려 넣어요.' },
@@ -6669,6 +7461,7 @@ const PDF_SECTIONS = () => [
   { id: 'conv', group: '변환', title: '파일 형식 바꾸기', lead: '문서·표·발표·사진·PDF를 서로 바꿔요. 예전 오피스(.doc·.xls·.ppt), ODF(ODT·ODS·ODP), RTF, 전자책(EPUB), 웹 문서도 넣을 수 있어요. 여러 파일을 한 번에 바꿀 수 있어요.',
     tours: [{ id: 'conv', label: '화면에서 따라 해보기' }],
     blocks: [
+      { video: 'convert' },
       { img: 'p18_conv.jpg', legend: ['넣은 <b>파일 목록</b>', '파일마다 <b>바꿀 형식</b>을 따로 골라요', '모든 파일을 <b>한꺼번에</b> 같은 형식으로', '<b>옵션</b>: 해상도·용지·방향 등', '<b>바꾸기</b>'] },
       { img: 'p19_convdone.jpg', legend: ['파일마다 <b>저장</b>', '<b>모두 zip으로 저장</b>', 'PDF 결과를 <b>정리 탭</b>으로 보내 이어서 작업해요'] },
       { h: '바꿀 수 있는 형식', raw: '<p class="gd-lead" style="font-size:14px">PDF → DOCX·PPTX·HWPX·ODT·RTF·EPUB·PNG·JPG·WebP·TIFF·TXT·MD·HTML·CSV<br>표(XLSX·XLS·ODS·CSV·TSV·JSON) → XLSX·ODS·CSV·TSV·JSON·PDF·DOCX·HWPX·ODT·RTF·HTML·MD<br>문서(DOCX·DOC·ODT·RTF·HWP·HWPX·TXT·MD·HTML·EPUB) → PDF·DOCX·HWPX·ODT·RTF·EPUB·HTML·MD·TXT<br>발표(PPTX·PPT·ODP) → PDF·DOCX·HWPX·ODT·RTF·HTML·MD·TXT<br>사진·그림(JPG·PNG·WebP·GIF·BMP·TIFF·HEIC·AVIF·SVG·ICO·카메라 RAW) → JPG·PNG·WebP·TIFF·GIF·BMP·ICO·PDF·PPTX·DOCX·HWPX</p>' },
@@ -6677,14 +7470,17 @@ const PDF_SECTIONS = () => [
   { id: 'photo', group: '변환', title: '사진·RAW 바꾸기', lead: '카메라 RAW, 아이폰 HEIC, 여러 쪽 TIFF, SVG까지 넣고 JPG·PNG·WebP·TIFF·GIF·ICO·PDF로 바꿔요. 크기를 줄이고 촬영 정보를 남길 수 있어요.',
     tours: [{ id: 'radial', label: '방향 메뉴 따라 해보기' }],
     blocks: [
+      { video: 'photo-raw' },
       { img: 'p21_photo.jpg', legend: ['<b>사진 정보</b>: 크기·카메라·ISO·셔터·조리개·초점거리', '파일마다 <b>바꿀 형식</b>', '<b>그림 크기</b>: 긴 변을 3840·2560·1920·1280px로 줄여요', '<b>촬영 정보 남기기</b>: 카메라·노출·날짜를 넣고 위치(GPS)는 빼요', '<b>바꾸기</b>'] },
-      { h: '카메라 RAW', tip: 'CR2·CR3·NEF·ARW·DNG·RAF·ORF·RW2·PEF 등은 카메라가 RAW 안에 넣어 둔 <b>원본 크기 JPEG</b>를 꺼내 써요. JPG로 바꾸면 다시 압축하지 않아서 화질이 그대로예요. 화이트밸런스·노출을 다시 계산하는 RAW 현상은 하지 않아요. 미리보기가 작게 들어 있는 기종(일부 DNG 등)은 결과 옆에 알려 줘요.' },
+      { h: '카메라 RAW', tip: 'CR2·CR3·NEF·ARW·DNG·RAF·ORF·RW2·PEF 등을 넣으면 <b>RAW 처리</b>가 <b>자동</b>일 때 상황에 맞게 골라요. RAW 안에 <b>원본 크기 JPEG</b>가 있으면 그대로 꺼내서(JPG는 다시 압축하지 않아 화질 그대로), <b>작은 미리보기뿐</b>이면(소니 ARW 등) <b>센서 데이터를 직접 현상</b>해 원본 크기로 만들어요. 현상할 때 화이트밸런스·색·밝기는 카메라 미리보기에 맞춰서 카메라에서 본 느낌 그대로예요. 직접 현상하는 저장 방식: 소니 ARW(무압축·압축·무손실), DNG(무압축·무손실), 캐논 CR2. 그 밖의 방식(CR3·압축 NEF·RAF 등)은 카메라 미리보기로 만들고 결과 옆에 알려 줘요.' },
       { h: 'HEIC (아이폰 사진)', tip: '아이패드·아이폰·맥의 <b>사파리</b>에서 바꿀 수 있어요. 윈도우의 크롬·엣지는 HEIC를 열지 못해요.' },
       { h: '그 밖에', tip: '여러 쪽 TIFF는 쪽마다 따로 저장하거나 PDF 하나로 묶어요. GIF는 256색으로 줄여요. ICO는 16~256px 여섯 크기를 한 파일에 담아요. WebP로 저장은 사파리에서 안 돼요.' },
     ] },
   { id: 'radial', group: '변환', title: '방향으로 바로 바꾸기', lead: '파일을 누른 채 원하는 형식 쪽으로 밀면, 그 형식으로 바로 바꿔서 저장해요. 방향마다 형식은 직접 정할 수 있어요.',
     tours: [{ id: 'radial', label: '화면에서 따라 해보기' }],
     blocks: [
+      { video: 'rightclick' },
+      { video: 'radial' },
       { steps: ['변환 탭 목록의 파일을 <b>길게 누르거나</b>, 마우스 <b>오른쪽 버튼을 누른 채</b> 있어요', '둥근 메뉴가 뜨면 바꾸고 싶은 형식 쪽으로 <b>밀었다 떼요</b>', '바로 바뀌어 저장돼요. 여러 파일은 zip으로 묶여요'] },
       { img: 'p22_radial.jpg', legend: ['<b>가운데</b>: 미리보기. 누르면 닫혀요', '지금 가리키는 방향 (<b>→ PDF</b>)', '다른 방향은 다른 형식 (<b>↑ HWPX</b>)', '<b>방향 설정</b>'] },
       { h: '다른 방법', tip: '파일을 끌어 오면 화면 아래 <b>둥근 과녁</b>이 떠요. 거기에 놓고 마우스를 원하는 쪽으로 밀어요. 마우스 오른쪽 클릭으로 연 다음 밀어도 되고, 키보드는 <b>스페이스 → 방향키 → Enter</b>예요 (방향키 두 개를 차례로 누르면 대각선).' },
@@ -6692,6 +7488,8 @@ const PDF_SECTIONS = () => [
     ] },
   { id: 'desktop', group: '변환', title: '윈도우 바탕화면에서 바로', lead: '로컬 설치판을 쓰면 바탕화면·탐색기의 파일에서 바로 둥근 메뉴를 띄워 바꿀 수 있어요. 결과는 원본 옆에 저장돼요.',
     blocks: [
+      { video: 'desktop-rightclick' },
+      { video: 'desktop-hotkey' },
       { steps: ['<b>github.com/jhsoo0211/pdf-workbench</b> 를 받아 풀고, <b>windows-setup.bat</b>을 한 번 실행해요 (Node.js 필요)', '파일을 <b>우클릭 → 빠른 변환 (PDF 작업대)</b>. 윈도우 11은 <b>더 많은 옵션 표시</b> 안에 있어요 (Shift+우클릭이면 바로)', '또는 파일을 고르고 <b>Ctrl+Alt+Q</b>', '마우스 자리에 뜬 둥근 메뉴에서 원하는 쪽으로 밀어요'] },
       { img: 'p24_quick.jpg', w: 460, hgt: 500, cap: '바탕화면에서 연 빠른 변환 창. 민 방향의 형식으로 바꿔서 원본 옆에 저장하고 저절로 닫혀요.' },
       { tip: 'claude.ai 링크판은 브라우저 밖의 파일에 손댈 수 없어서, 바탕화면 메뉴는 로컬 설치판에서만 돼요. 지우려면 windows\\uninstall.ps1 을 실행해요.' },
@@ -6777,7 +7575,7 @@ const PDF_TOURS = {
   ],
 };
 const GUIDE = GuideKit({
-  title: 'PDF 작업대 사용법', accent: '#c23a2e', base: 'guide/', dims: {"p01_start.jpg":[1280,800],"p02_org.jpg":[1280,800],"p03_tools.jpg":[988,77],"p04_panel.jpg":[320,365],"p05_drag.jpg":[1100,420],"p06_export.jpg":[476,648],"p07_edit.jpg":[1280,800],"p08_text.jpg":[1280,800],"p09_retext.jpg":[1120,744],"p10_marks.jpg":[1120,744],"p11_sign.jpg":[476,415],"p12_stamp.jpg":[1280,800],"p13_redact.jpg":[1280,800],"p14_form.jpg":[1280,800],"p15_crop.jpg":[1280,800],"p16_num.jpg":[1280,800],"p17_nup.jpg":[1280,800],"p18_conv.jpg":[1280,800],"p19_convdone.jpg":[1280,800],"p20_ipad.jpg":[820,1180],"p21_photo.jpg":[1280,800],"p22_radial.jpg":[1280,800],"p23_radialset.jpg":[464,440],"p24_quick.jpg":[460,500]},
+  title: 'PDF 작업대 사용법', accent: '#c23a2e', base: 'guide/', videos: {"size-unify": {"label": "크기 통일", "sub": "크기가 다른 PDF를 한 크기로", "dur": 18, "sec": "size", "secTitle": "크기 통일"}, "reorder": {"label": "순서 바꾸기", "sub": "끌어서 옮기고 돌리기", "dur": 13, "sec": "order", "secTitle": "순서 바꾸기·쪽 다루기"}, "edit": {"label": "편집", "sub": "글자·형광펜·도장", "dur": 19, "sec": "edit", "secTitle": "편집 탭 둘러보기"}, "password": {"label": "비밀번호 내보내기", "sub": "AES-256으로 잠그기", "dur": 12, "sec": "export", "secTitle": "내보내기·비밀번호"}, "convert": {"label": "형식 바꾸기", "sub": "여러 파일을 한 번에", "dur": 12, "sec": "conv", "secTitle": "파일 형식 바꾸기"}, "photo-raw": {"label": "사진·RAW", "sub": "카메라 RAW를 JPG로", "dur": 13, "sec": "photo", "secTitle": "사진·RAW 바꾸기"}, "rightclick": {"label": "우클릭 빠른 변환", "sub": "앱 안에서 우클릭하고 밀기", "dur": 14, "sec": "radial", "secTitle": "방향으로 바로 바꾸기"}, "radial": {"label": "방향 메뉴", "sub": "오른쪽 버튼을 누른 채 밀기", "dur": 14, "sec": "radial", "secTitle": "방향으로 바로 바꾸기"}, "desktop-rightclick": {"label": "바탕화면 우클릭", "sub": "탐색기·바탕화면에서 빠른 변환", "dur": 15, "sec": "desktop", "secTitle": "윈도우 바탕화면에서 바로"}, "desktop-hotkey": {"label": "Ctrl+Alt+Q", "sub": "파일을 고르고 단축키", "dur": 15, "sec": "desktop", "secTitle": "윈도우 바탕화면에서 바로"}}, dims: {"p01_start.jpg":[1280,800],"p02_org.jpg":[1280,800],"p03_tools.jpg":[988,77],"p04_panel.jpg":[320,365],"p05_drag.jpg":[1100,420],"p06_export.jpg":[476,648],"p07_edit.jpg":[1280,800],"p08_text.jpg":[1280,800],"p09_retext.jpg":[1120,744],"p10_marks.jpg":[1120,744],"p11_sign.jpg":[476,415],"p12_stamp.jpg":[1280,800],"p13_redact.jpg":[1280,800],"p14_form.jpg":[1280,800],"p15_crop.jpg":[1280,800],"p16_num.jpg":[1280,800],"p17_nup.jpg":[1280,800],"p18_conv.jpg":[1280,800],"p19_convdone.jpg":[1280,800],"p20_ipad.jpg":[820,1180],"p21_photo.jpg":[1280,800],"p22_radial.jpg":[1280,800],"p23_radialset.jpg":[464,440],"p24_quick.jpg":[460,500]},
   sections: PDF_SECTIONS, tours: PDF_TOURS,
   actions: { install: async () => { try { const r = await GD_DESK.install.request(); if (r === 'installed') toast('설치를 시작했어요'); else if (r === 'failed') toast('설치하지 못했어요'); } catch { toast('여기서는 설치할 수 없어요. Claude 데스크톱 앱에서 열어 주세요'); } } },
 });
@@ -7123,7 +7921,7 @@ paintIcons();
 render();
 initPlatform();
 try { const sm = sessionStorage.getItem('pdf-gyugyeok.mode'); if (sm === 'conv' || sm === 'edit') setMode(sm); } catch {}
-window.__app = { openRadial, closeRadial, radialMap, quickConvert, filesToItems, RAD, IMG_ENC, probeEncoders, convertPicture, openPicture, rawFind, rawToJpeg, decodeTiff, encodeTiff, encodeGif, encodeIco, jpegExif, htmlToDoc, readOdt, readOdp, readOds, docToOdt, sheetsToOds, readRtf, docToRtf, readEpub, docToEpub, readDoc97, readXls97, readPpt97, writeDoc, readAsDoc, kindOf, TARGETS, CV, convertOne, convertMerged, readDocx, readHwpx, readHwp, readPptx, readXlsx, docToPdf, docToDocx, docToHwpx, writeXlsx, mdToDoc, addConvFiles, setMode, renderPages, S, get st() { return st; }, set st(v) { st = v; }, addFiles, buildPdf, layout, baseTarget, makeSample, render, dropAt, parseRange, preview, ED, FORMS, MIMG, loadForm, getTextItems, setPage: i => setPage(i), GUIDE, CV };
+window.__app = { openRadial, closeRadial, radialMap, quickConvert, filesToItems, RAD, IMG_ENC, probeEncoders, convertPicture, openPicture, pictureInfo, rawFind, rawToJpeg, rawProbe, rawPlan, rawDevelop, decodeTiff, encodeTiff, encodeGif, encodeIco, jpegExif, htmlToDoc, readOdt, readOdp, readOds, docToOdt, sheetsToOds, readRtf, docToRtf, readEpub, docToEpub, readDoc97, readXls97, readPpt97, writeDoc, readAsDoc, kindOf, TARGETS, CV, convertOne, convertMerged, readDocx, readHwpx, readHwp, readPptx, readXlsx, docToPdf, docToDocx, docToHwpx, writeXlsx, mdToDoc, addConvFiles, setMode, renderPages, S, get st() { return st; }, set st(v) { st = v; }, addFiles, buildPdf, layout, baseTarget, makeSample, render, dropAt, parseRange, preview, ED, FORMS, MIMG, loadForm, getTextItems, setPage: i => setPage(i), GUIDE, CV };
 </script>
 </body>
 </html>

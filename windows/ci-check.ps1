@@ -167,9 +167,15 @@ Check '탐색기 선택 + Ctrl+Alt+Q → 빠른 변환 창' -Soft {
   $before = @(Quick-Sessions | ForEach-Object Id)
   Start-Process explorer.exe "/select,`"$png`""
   Start-Sleep -Seconds 4
+  # 사람이 클릭해서 고르는 것처럼: 그 탐색기 창에서 파일을 골라 둬요 (select·다른 것 해제·보이게·포커스)
+  $sa = New-Object -ComObject Shell.Application
+  $win = $null
+  foreach ($w in @($sa.Windows())) { try { if ($w.Document.Folder.Self.Path -eq $work) { $win = $w } } catch {} }
+  if ($win) { $win.Document.SelectItem($win.Document.Folder.ParseName('사진 b.png'), 29) }
   $ws = New-Object -ComObject WScript.Shell
   [void]$ws.AppActivate('샘플 파일')
   Start-Sleep -Milliseconds 800
+  if ($win) { [void][CiKeys]::SetForegroundWindow([IntPtr]([int64]$win.HWND)) ; Start-Sleep -Milliseconds 400 }
   $fg = [CiKeys]::FgClass()
   [CiKeys]::Combo([byte[]](0x11, 0x12), 0x51)
   $s = Wait-Until { @(Quick-Sessions | Where-Object { $before -notcontains $_.Id }) } 15

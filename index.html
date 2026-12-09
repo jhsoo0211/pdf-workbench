@@ -188,7 +188,10 @@ input[type=color]{width:28px;height:28px;padding:0;cursor:pointer;border:1px sol
 .anchor button[aria-pressed=true]::after{background:var(--ink);inset:8px}
 .swatches{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sw-btn{width:28px;height:28px;border-radius:6px;border:1px solid var(--line-strong);cursor:pointer;flex:none}
-.sw-btn.pick{position:relative;overflow:hidden}.sw-btn.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0}
+.sw-btn.pick{position:relative;overflow:hidden;border-color:transparent;background:conic-gradient(from 90deg,#e5484d,#f5a524,#f2d600,#3fb950,#2f81f7,#a371f7,#e5484d)}.sw-btn.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0;cursor:pointer}
+.sw-btn.pick::after{content:'';position:absolute;inset:6px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1px rgba(0,0,0,.12);pointer-events:none}
+.sw-btn.pick.on::after{inset:5px;border-radius:3px;background:var(--pc)}
+.sw-btn.pick.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink)}
 .sw-btn[aria-pressed=true]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink)}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;cursor:pointer}
 .switch input{appearance:none;-webkit-appearance:none;width:36px;height:22px;border-radius:11px;background:var(--line-strong);position:relative;cursor:pointer;flex:none;transition:background-color .15s}
@@ -234,6 +237,7 @@ input[type=color]{width:28px;height:28px;padding:0;cursor:pointer;border:1px sol
 .menu svg{width:16px;height:16px;color:var(--ink2)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 .toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));z-index:95;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:10px;background:var(--primary-bg);color:var(--primary-fg);font-size:14px;box-shadow:var(--pop-shadow);transform:translateX(-50%)}
+@media (min-width:1000px){body.mode-edit .toast{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 92px)}}
 .toast button{height:28px;padding:0 10px;border:0;border-radius:6px;background:rgba(127,127,127,.25);color:inherit;font-size:13px;cursor:pointer}
 .dropzone{position:fixed;inset:10px;z-index:99;display:none;place-items:center;border:2px dashed var(--ink);border-radius:16px;background:rgba(127,127,127,.12);font-size:16px;font-weight:500;pointer-events:none}
 body.dragover .dropzone{display:grid}
@@ -251,6 +255,8 @@ body.dragover .dropzone{display:grid}
   .top{flex-wrap:wrap;row-gap:6px}
   .top .seg.nav{order:10;flex:1 0 100%;display:grid;grid-auto-columns:1fr}
   .top .seg.nav button{padding:0 6px}
+  /* 폰은 쪽 맞춤이 곧 폭 맞춤이라 버튼 하나만 */
+  #edFitWidth{display:none}
 }
 @media (max-width:640px){
   .top{padding:8px 12px;gap:4px}
@@ -317,7 +323,14 @@ body.dragover .dropzone{display:grid}
 #editMat{overflow:hidden}
 .ed{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;min-height:0}
 .ed-note{margin-left:12px;font-size:13px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto!important}
-.ed-stage{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden}
+.ed-stage{position:relative;display:flex;min-height:0;padding:24px;overflow:auto;overscroll-behavior:contain}
+.ed-frame{flex:none;margin:auto}
+.ed-zoom{display:flex;align-items:center;gap:2px;margin-left:auto}
+.ed-zoom .zv{min-width:52px;font:12px var(--mono);color:var(--ink2);text-align:center}
+.ed-zoom .btn.icon{width:32px;height:32px}
+.ed-zoom .zfit{height:32px;padding:0 10px;font-size:13px}
+.ed-zoom .zfit[aria-pressed=true]{background:var(--card-on);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.ed-bar .ed-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ed-frame{position:relative;background:#fff;box-shadow:var(--paper-shadow)}
 .crop-mask{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .crop-hole{position:absolute;box-shadow:0 0 0 9999px rgba(18,18,16,.5)}
@@ -334,17 +347,17 @@ body.dragover .dropzone{display:grid}
 .strip .th{display:grid;place-items:center;width:56px;height:56px}
 .strip .pg{position:relative;display:block;overflow:hidden;background:#fff;box-shadow:var(--paper-shadow)}
 .strip .pg img{position:absolute;display:block;max-width:none;pointer-events:none}
-.toollist{display:grid;grid-template-columns:1fr 1fr;gap:2px 4px}
+.toollist{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
 .toollist .grp-label{grid-column:1/-1}
 .grp-label{margin:10px 0 4px 10px;font-size:12px;color:var(--ink3)}
 .grp-label:first-child{margin-top:0}
-.tool{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;height:36px;padding:0 8px;font-size:13px!important;white-space:nowrap;border:0;border-radius:8px;background:transparent;font-size:14px;text-align:left;cursor:pointer;color:var(--ink)}
-.tool svg{width:18px;height:18px;color:var(--ink2)}
+.tool{position:relative;display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;height:58px;padding:4px 2px;border:0;border-radius:8px;background:transparent;font-size:11.5px!important;line-height:1.15;text-align:center;word-break:keep-all;cursor:pointer;color:var(--ink)}
+.tool svg{width:20px;height:20px;color:var(--ink2)}
+.tool .tl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tool .st{position:absolute;top:3px;right:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--ink);color:var(--surface);font:600 10px/16px var(--mono);font-style:normal}
+.tool .st.dot{min-width:0;width:8px;height:8px;padding:0;top:6px;right:8px;background:var(--proof)}
 .tool:hover{background:var(--hover)}
 .tool[aria-pressed=true]{background:var(--card-on);box-shadow:inset 0 0 0 1px var(--line-strong)}
-.tool span{overflow:hidden;text-overflow:ellipsis}
-.tool .st{font:11px var(--mono);color:var(--ink3)}
-.tool .st.on{color:var(--ink)}
 .pospick{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:24px 24px;row-gap:56px;column-gap:6px;width:140px;padding:8px;border:1px solid var(--line-strong);border-radius:6px;background:#fff}
 .pospick button{border:1px solid rgba(24,24,22,.2);border-radius:4px;background:#f3f3f1;cursor:pointer}
 .pospick button[aria-pressed=true]{background:#1b1b1a;border-color:#1b1b1a}
@@ -352,13 +365,13 @@ body.dragover .dropzone{display:grid}
 .ed-panel .sec>.row>.fld{flex:1}
 .ed-panel .switch b{font-weight:500}
 .ed-panel input[type=range]{width:100%;accent-color:var(--ink)}
-@media (pointer:coarse){.tool{height:44px}.pospick{grid-template-rows:34px 34px}.crop .h{width:22px;height:22px;margin:-11px 0 0 -11px}}
+@media (pointer:coarse){.tool{height:62px}.pospick{grid-template-rows:34px 34px}.crop .h{width:22px;height:22px;margin:-11px 0 0 -11px}}
 @media (max-width:999px){
   #editWork{display:block;overflow:auto}
   #editWork .mat{overflow:visible;min-height:auto}
   .ed{height:auto;grid-template-rows:auto 60vh auto}
   #editWork .panel{position:static;transform:none;width:auto;box-shadow:none;border-left:0;border-top:1px solid var(--line);overflow:visible}
-  .toollist{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .toollist{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
   .grp-label{grid-column:1/-1}
   #editWork .empty{min-height:auto}
 }
@@ -523,6 +536,7 @@ body.dragover .dropzone{display:grid}
           <span class="sep"></span>
           <div class="seg" id="edView" role="group" aria-label="미리보기"><button data-v="result">결과</button><button data-v="original">원본</button></div>
           <span class="ed-note" id="edNote"></span>
+          <div class="ed-zoom" role="group" aria-label="확대·축소"><button class="btn icon keep" id="edZoomOut" aria-label="작게 보기" title="작게 보기 (Ctrl −)"><span data-i="minus"></span></button><span class="zv" id="edZoomVal" aria-live="polite"></span><button class="btn icon keep" id="edZoomIn" aria-label="크게 보기" title="크게 보기 (Ctrl +)"><span data-i="plus"></span></button><button class="btn keep zfit" id="edFitPage" aria-pressed="true" title="쪽 전체가 보이게 (Ctrl 0)">쪽 맞춤</button><button class="btn keep zfit" id="edFitWidth" aria-pressed="false" title="폭에 맞추고 위아래로 넘겨 보기">폭 맞춤</button></div>
         </div>
         <div class="ed-stage" id="edStage"><div class="ed-frame" id="edFrame"><canvas id="edC"></canvas><div class="crop-mask" id="edMask" hidden><div class="crop-hole" id="edHole"></div></div><div class="crop" id="edCrop" hidden></div><svg class="ink" id="edInk" hidden xmlns="http://www.w3.org/2000/svg"></svg><textarea class="ed-txt" id="edTxt" hidden spellcheck="false" aria-label="글자 입력"></textarea></div></div>
         <div class="strip" id="strip" aria-label="페이지"></div>
@@ -603,6 +617,7 @@ const isTyping = el => el && el.closest && (el.closest('input,select,textarea,[c
 
 const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   checksq: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
@@ -5331,6 +5346,7 @@ const setConvOpt = (k, v) => { st.conv = { ...convOpt(), [k]: v }; saveSettings(
 let mode = 'org';
 function setMode(m) {
   mode = m;
+  document.body.classList.toggle('mode-edit', m === 'edit' && S.pages.length > 0);
   $('#orgWork').hidden = m !== 'org';
   $('#editWork').hidden = m !== 'edit';
   $('#convWork').hidden = m !== 'conv';
@@ -5880,8 +5896,8 @@ function splitGroups(list, o) {
 
 /* ---- edit view state ---- */
 const ED_DEF = { tool: 'text', view: 'result', scope: 'all', cropApply: 'page', pad: 4, split: { mode: 'every', every: 1, ranges: '' }, nup: { n: 4, paper: 'a4', orient: 'auto', order: 'row', margin: 8, gap: 4, border: false }, booklet: { paper: 'a4', margin: 6, gap: 10, rtl: false }, compress: 'normal', gray: 150 };
-const ED = Object.assign({ i: 0, token: 0, draft: null, cache: null, busy: false, lastSize: null }, JSON.parse(JSON.stringify(ED_DEF)), (() => { const s = st.editOpt && typeof st.editOpt === 'object' ? st.editOpt : {}; const o = {}; for (const k of ['tool', 'view', 'cropApply', 'pad', 'compress', 'gray']) if (k in s) o[k] = s[k]; for (const k of ['split', 'nup', 'booklet']) if (s[k] && typeof s[k] === 'object') o[k] = { ...ED_DEF[k], ...s[k] }; return o; })());
-function saveEdOpt() { const o = {}; for (const k of ['tool', 'view', 'cropApply', 'pad', 'split', 'nup', 'booklet', 'compress', 'gray']) o[k] = ED[k]; st.editOpt = JSON.parse(JSON.stringify({ ...o, mo: ED.mo })); saveSettings(); }
+const ED = Object.assign({ i: 0, token: 0, draft: null, cache: null, busy: false, lastSize: null }, JSON.parse(JSON.stringify(ED_DEF)), (() => { const s = st.editOpt && typeof st.editOpt === 'object' ? st.editOpt : {}; const o = {}; for (const k of ['tool', 'view', 'cropApply', 'pad', 'compress', 'gray']) if (k in s) o[k] = s[k]; for (const k of ['split', 'nup', 'booklet']) if (s[k] && typeof s[k] === 'object') o[k] = { ...ED_DEF[k], ...s[k] }; o.zoom = s.zoomMode === 'width' ? 'width' : null; return o; })());
+function saveEdOpt() { const o = {}; for (const k of ['tool', 'view', 'cropApply', 'pad', 'split', 'nup', 'booklet', 'compress', 'gray']) o[k] = ED[k]; o.zoomMode = ED.zoom === 'width' ? 'width' : null; st.editOpt = JSON.parse(JSON.stringify({ ...o, mo: ED.mo })); saveSettings(); }
 const TOOLS = [
   { id: 'crop', g: 'doc', icon: 'crop', label: '자르기' },
   { id: 'num', g: 'doc', icon: 'hash', label: '쪽번호' },
@@ -5910,6 +5926,7 @@ const edList = () => ED.scope === 'sel' && S.sel.size ? selPages() : S.pages;
 function renderEditIfActive() { if (mode === 'edit') renderEdit(); }
 function renderEdit() {
   const has = S.pages.length > 0;
+  document.body.classList.toggle('mode-edit', mode === 'edit' && has);
   $('#editEmpty').hidden = has; $('#editArea').hidden = !has;
   ED.i = clamp(ED.i, 0, Math.max(0, S.pages.length - 1));
   renderToolList(); renderToolOpts();
@@ -5920,17 +5937,23 @@ function renderEdit() {
   const cropTool = ED.tool === 'crop', markTool = MARK_TOOLS.has(ED.tool);
   $('#edView').hidden = cropTool || markTool;
   $$('#edView button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ED.view));
-  $('#edNote').textContent = markTool ? '원본 위에 바로 고쳐요. 결과는 내보낼 때 반영돼요' : cropTool ? '자를 영역을 끌어서 정하세요' : ED.view === 'result' ? (anyStamp() ? '쪽번호·머리글·워터마크가 들어간 결과예요' : '내보낼 때의 결과예요') : '원본이에요';
+  $('#edNote').textContent = markTool ? '원본 위에 바로 고쳐요. 결과는 내보낼 때 반영돼요' : cropTool ? ((S.pages[ED.i] && (S.pages[ED.i].marks || []).length) ? '자를 영역을 끌어서 정하세요 · 넣은 표시는 이 화면에서만 숨겨요' : '자를 영역을 끌어서 정하세요') : ED.view === 'result' ? (anyStamp() ? '쪽번호·머리글·워터마크가 들어간 결과예요' : '내보낼 때의 결과예요') : '원본이에요';
   drawStageSoon(0);
 }
 function renderToolList() {
-  const row = t => { const [s, on] = toolState(t.id); return `<button class="tool" data-tool="${t.id}" aria-pressed="${ED.tool === t.id}">${icon(t.icon)}<span>${t.label}</span><span class="st${on ? ' on' : ''}">${esc(s)}</span></button>`; };
+  // 아이콘 위·이름 아래인 작은 칸 (5칸씩) — 설정이 스크롤 없이 보이게
+  const row = t => {
+    const [s, on] = toolState(t.id), num = parseInt(s, 10);
+    const name = esc(t.short || t.label).replace(/·/g, '·<wbr>');
+    const badge = s ? (Number.isFinite(num) ? `<i class="st">${num}</i>` : '<i class="st dot"></i>') : '';
+    return `<button class="tool" data-tool="${t.id}" aria-pressed="${ED.tool === t.id}" title="${esc(t.label)}${s ? ' · ' + esc(s) : ''}" aria-label="${esc(t.label)}${s ? ' (' + esc(s) + ')' : ''}">${icon(t.icon)}<span class="tl">${name}</span>${badge}</button>`;
+  };
   $('#toolList').innerHTML = `<p class="grp-label">내용 고치기</p>${TOOLS.filter(t => t.g === 'mark').map(row).join('')}<p class="grp-label">문서에 반영</p>${TOOLS.filter(t => t.g === 'doc').map(row).join('')}<p class="grp-label">새 파일로 만들기</p>${TOOLS.filter(t => t.g === 'make').map(row).join('')}`;
 }
 const segH = (key, opts, cur) => `<div class="seg full" data-k="${key}">${opts.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
 const swH = (key, label, on) => `<label class="switch"><span>${label}</span><input type="checkbox" data-k="${key}"${on ? ' checked' : ''}></label>`;
 const numH = (key, label, v, min, max, step = 1) => `<label class="fld">${label}<input type="number" data-k="${key}" value="${esc(v)}" min="${min}" max="${max}" step="${step}" inputmode="decimal"></label>`;
-const colorH = (key, v, list) => `<div class="swatches">${list.map(c => `<button type="button" class="sw-btn" data-k="${key}" data-v="${c}" style="background:${c}" aria-label="${c}" aria-pressed="${c.toLowerCase() === String(v).toLowerCase()}"></button>`).join('')}<label class="sw-btn pick" style="background:${esc(v)}" title="색 고르기"><input type="color" data-k="${key}" value="${esc(v)}"></label></div>`;
+const colorH = (key, v, list) => `<div class="swatches">${list.map(c => `<button type="button" class="sw-btn" data-k="${key}" data-v="${c}" style="background:${c}" aria-label="${c}" aria-pressed="${c.toLowerCase() === String(v).toLowerCase()}"></button>`).join('')}${pickSw('data-k', key, list, v)}</div>`;
 const rangeH = (pre, o) => `<div class="fld"><span>넣을 쪽</span>${segH(pre + '.range', [['all', '모든 쪽'], ['skip1', '첫 쪽 빼고'], ['custom', '직접']], o.range)}</div>${o.range === 'custom' ? `<label class="fld">쪽 범위<input type="text" data-k="${pre}.custom" value="${esc(o.custom)}" placeholder="예: 2-10, 12" spellcheck="false"></label>` : ''}`;
 const scopeH = () => { const n = S.pages.length, m = S.sel.size; return `<div class="fld"><span>쓸 페이지</span><div class="seg full" data-k="scope"><button type="button" data-v="all" aria-pressed="${ED.scope !== 'sel' || !m}">전체 ${n}쪽</button><button type="button" data-v="sel" aria-pressed="${ED.scope === 'sel' && !!m}"${m ? '' : ' disabled'}>선택한 ${m}쪽</button></div>${m ? '' : '<p class="hint">정리·규격 탭에서 페이지를 고르면 그 페이지만 쓸 수 있어요</p>'}</div>`; };
 const INK = ['#1b1b1a', '#5a5a57', '#8a8a86', '#c23a2e', '#2d4fc4'];
@@ -5991,7 +6014,7 @@ function renderToolOpts() {
   } else if (t === 'split') {
     const o = ED.split, groups = S.pages.length ? splitGroups(edList(), o) : [];
     h = `<h2>나누기</h2>${scopeH()}
-      <div class="fld"><span>나누는 방법</span>${segH('split.mode', [['every', '쪽 수마다'], ['ranges', '범위로'], ['file', '넣은 파일별'], ['each', '한 쪽씩']], o.mode)}</div>
+      <div class="fld"><span>나누는 방법</span>${segH('split.mode', [['every', '쪽 수마다'], ['ranges', '범위로'], ['file', '파일별'], ['each', '한 쪽씩']], o.mode)}</div>
       ${o.mode === 'every' ? numH('split.every', '몇 쪽씩', o.every, 1, 9999) : ''}
       ${o.mode === 'ranges' ? `<label class="fld">범위 (쉼표로 파일 구분)<input type="text" data-k="split.ranges" value="${esc(o.ranges)}" placeholder="예: 1-3, 4-8, 9-" spellcheck="false"></label>` : ''}
       <p class="hint">${groups ? `파일 ${groups.length}개가 나와요${groups.length > 1 ? ' · zip으로 묶어 저장해요' : ''}` : '범위를 확인해 주세요'}</p>`;
@@ -6009,7 +6032,7 @@ function renderToolOpts() {
   } else if (t === 'booklet') {
     const o = ED.booklet;
     h = `<h2>소책자</h2>${scopeH()}
-      <div class="fld"><span>종이 (반으로 접어요)</span>${segH('booklet.paper', [['a4', 'A4'], ['a3', 'A3'], ['letter', 'Letter'], ['same', '기준 크기 2배']], o.paper)}</div>
+      <div class="fld"><span>종이 (반으로 접어요)</span>${segH('booklet.paper', [['a4', 'A4'], ['a3', 'A3'], ['letter', 'Letter'], ['same', '기준×2']], o.paper)}</div>
       <div class="row">${numH('booklet.margin', '바깥 여백 (mm)', o.margin, 0, 40)}${numH('booklet.gap', '접는 쪽 여백 (mm)', o.gap, 0, 60)}</div>
       ${swH('booklet.rtl', '오른쪽으로 넘기는 책', o.rtl)}
       <p class="hint">양면 인쇄에서 ‘짧은 쪽으로 넘기기’를 고르고 가운데를 접으면 차례대로 읽혀요. 쪽 수가 4의 배수가 아니면 빈 쪽을 채워요</p>`;
@@ -6064,26 +6087,30 @@ async function drawStage() {
   const p = S.pages[ED.i];
   const stage = $('#edStage'), frame = $('#edFrame'), cv = $('#edC');
   if (!p || mode !== 'edit' || !stage.clientWidth) return;
-  const dpr = Math.min(2, devicePixelRatio || 1);
+  const dpr0 = Math.min(2, devicePixelRatio || 1);
   const availW = Math.max(80, stage.clientWidth - 48), availH = Math.max(80, stage.clientHeight - 48);
+  // 확대: null = 쪽 맞춤, 'width' = 폭 맞춤, 숫자 = 1pt당 화면 px
+  const zk = (w, h) => ED.zoom === 'width' ? availW / w : typeof ED.zoom === 'number' ? ED.zoom : Math.min(availW / w, availH / h);
+  const zd = (w, h) => { const k = zk(w, h), cw = w * k, ch = h * k; return Math.max(0.35, Math.min(dpr0, Math.sqrt(40e6 / Math.max(1, cw * ch)), 12000 / Math.max(1, cw, ch))); };
+  let dpr = dpr0;
   const t = ED.tool;
-  let src, W, H;
+  let src, W, H, key = null;
   try {
     if (t === 'crop') {
-      const fv = fullVis(p); W = fv.w; H = fv.h;
-      const k = Math.min(availW / W, availH / H) * dpr;
+      const fv = fullVis(p); W = fv.w; H = fv.h; dpr = zd(W, H);
+      const k = zk(W, H) * dpr;
       if (srcOf(p).kind === 'blank') { src = null; }
       else src = await renderPageCanvas(p, () => k);
     } else if (MARK_TOOLS.has(t)) {
-      const v = vis(p); W = v.w; H = v.h;
-      const key = [p.uid, p.src, p.idx, rotOf(p), p.box.join(','), stage.clientWidth, stage.clientHeight, dpr].join('|');
-      if (ED.stageKey === key && $('#edC').width > 1) { $('#edCrop').hidden = $('#edMask').hidden = true; renderInk(); return; }
-      ED.stageKey = key;
-      const k = Math.min(availW / W, availH / H) * dpr;
+      const v = vis(p); W = v.w; H = v.h; dpr = zd(W, H);
+      key = [p.uid, p.src, p.idx, rotOf(p), p.box.join(','), stage.clientWidth, stage.clientHeight, dpr, ED.zoom].join('|');
+      // 같은 그림이 이미 그려져 있을 때만 건너뛰어요 (그리는 중인 것은 '그려짐'으로 치지 않아요)
+      if (ED.stageKey === key) { $('#edCrop').hidden = $('#edMask').hidden = true; sizeFrame(W, H, zk(W, H)); renderInk(); return; }
+      const k = zk(W, H) * dpr;
       src = srcOf(p).kind === 'blank' ? null : await renderVisible(p, () => k);
     } else if (ED.view === 'original' && !['nup', 'booklet'].includes(t)) {
-      const v = vis(p); W = v.w; H = v.h;
-      const k = Math.min(availW / W, availH / H) * dpr;
+      const v = vis(p); W = v.w; H = v.h; dpr = zd(W, H);
+      const k = zk(W, H) * dpr;
       src = srcOf(p).kind === 'blank' ? null : await renderVisible(p, () => k);
     } else {
       let bytes, pageNo = 1;
@@ -6095,22 +6122,85 @@ async function drawStage() {
         bytes = await imposePdf(built, t === 'nup' ? { kind: 'nup', ...ED.nup } : { kind: 'booklet', ...ED.booklet });
       } else bytes = await buildPdf([p], () => {}, { nums: [ED.i + 1], total: S.pages.length });
       if (my !== ED.token) return;
-      const r = await pdfToCanvas(bytes, pageNo, (w, h) => Math.min(availW / w, availH / h) * dpr);
+      const r = await pdfToCanvas(bytes, pageNo, (w, h) => { dpr = zd(w, h); return zk(w, h) * dpr; });
       src = r.c; W = r.w; H = r.h;
     }
   } catch (e) { console.warn(e); if (my === ED.token) $('#edNote').textContent = '미리보기를 만들지 못했어요'; return; }
   if (my !== ED.token) { if (src) src.width = src.height = 0; return; }
-  const k = Math.min(availW / W, availH / H);
+  const k = zk(W, H);
   const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
-  frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
+  sizeFrame(W, H, k);
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   if (src) { g.drawImage(src, 0, 0, cv.width, cv.height); src.width = src.height = 0; }
   $('#edCrop').hidden = $('#edMask').hidden = t !== 'crop';
-  if (!MARK_TOOLS.has(t)) ED.stageKey = null;
+  ED.stageKey = MARK_TOOLS.has(t) ? key : null;
   renderInk();
   if (t === 'crop') { if (!ED.draft) ED.draft = { ...cropFrac(p) }; placeCrop(); }
 }
+/* ---- 확대·축소 ---- */
+const ZMIN = 0.15, ZMAX = 6;
+function sizeFrame(W, H, k) {
+  const fr = $('#edFrame'); fr.style.width = Math.max(1, Math.round(W * k)) + 'px'; fr.style.height = Math.max(1, Math.round(H * k)) + 'px';
+  ED.k = k; ED.dim = [W, H];
+  const pct = Math.round(k / (96 / 72) * 100);
+  $('#edZoomVal').textContent = pct + '%';
+  $('#edFitPage').setAttribute('aria-pressed', String(ED.zoom == null));
+  $('#edFitWidth').setAttribute('aria-pressed', String(ED.zoom === 'width'));
+  $('#edZoomOut').disabled = k <= ZMIN * 1.01; $('#edZoomIn').disabled = k >= ZMAX * 0.99;
+}
+// 바로 크기만 바꾸고(흐릿하게라도 즉시), 잠깐 뒤 또렷하게 다시 그려요. 기준점(화면 좌표)은 그대로 둬요
+function setZoom(z, anchor) {
+  const st = $('#edStage'), fr = $('#edFrame');
+  if (typeof z === 'number') z = clamp(z, ZMIN, ZMAX);
+  const r0 = fr.getBoundingClientRect(), sr = st.getBoundingClientRect();
+  const ax = anchor ? anchor[0] : sr.left + sr.width / 2, ay = anchor ? anchor[1] : sr.top + sr.height / 2;
+  const fx = r0.width ? (ax - r0.left) / r0.width : 0.5, fy = r0.height ? (ay - r0.top) / r0.height : 0.5;
+  ED.zoom = z; saveEdOpt();
+  if (ED.dim) {
+    const [W, H] = ED.dim, aw = Math.max(80, st.clientWidth - 48), ah = Math.max(80, st.clientHeight - 48);
+    const k = z === 'width' ? aw / W : typeof z === 'number' ? z : Math.min(aw / W, ah / H);
+    sizeFrame(W, H, k);
+    const r1 = fr.getBoundingClientRect();
+    st.scrollLeft += (r1.left + fx * r1.width) - ax; st.scrollTop += (r1.top + fy * r1.height) - ay;
+    if (ED.cm && ED.cm.editing) closeEditor(true);
+    renderInk();
+  }
+  ED.stageKey = null; drawStageSoon(160);
+}
+const zoomStep = (f, anchor) => setZoom((ED.k || 1) * f, anchor);
+$('#edZoomIn').addEventListener('click', () => zoomStep(1.25));
+$('#edZoomOut').addEventListener('click', () => zoomStep(1 / 1.25));
+$('#edFitPage').addEventListener('click', () => setZoom(null));
+$('#edFitWidth').addEventListener('click', () => { setZoom('width'); $('#edStage').scrollTop = 0; });
+// Ctrl/⌘ + 휠(트랙패드 오므리기 포함)
+$('#edStage').addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey) || mode !== 'edit') return;
+  e.preventDefault();
+  zoomStep(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), [e.clientX, e.clientY]);
+}, { passive: false });
+// 두 손가락: 오므리고 벌리면 확대·축소, 같이 밀면 화면 이동 (한 손가락은 그대로 그리기·고르기)
+(() => {
+  const st = $('#edStage'); let pz = null;
+  const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  st.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2 || mode !== 'edit') return;
+    ED.pinch = true; ED.cm.drag = null; ED.cm.draft = null; ED.cm.work = null; renderInk();
+    pz = { d: dist(e.touches), k: ED.k || 1, m: mid(e.touches) };
+    e.preventDefault();
+  }, { passive: false });
+  st.addEventListener('touchmove', e => {
+    if (!pz || e.touches.length !== 2) return;
+    e.preventDefault();
+    const m = mid(e.touches), d = dist(e.touches);
+    st.scrollLeft -= m[0] - pz.m[0]; st.scrollTop -= m[1] - pz.m[1]; pz.m = m;
+    const want = clamp(pz.k * d / Math.max(1, pz.d), ZMIN, ZMAX);
+    if (Math.abs(want - (ED.k || 1)) / (ED.k || 1) > 0.02) setZoom(want, m);
+  }, { passive: false });
+  const end = e => { if (pz && e.touches.length < 2) { pz = null; setTimeout(() => { ED.pinch = false; }, 60); } };
+  st.addEventListener('touchend', end); st.addEventListener('touchcancel', end);
+})();
 function placeCrop() {
   const f = ED.draft || FULL;
   for (const el of [$('#edCrop'), $('#edHole')]) {
@@ -6284,6 +6374,9 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'e') { e.preventDefault(); openExport(); }
+  else if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomStep(1.25); }
+  else if (mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); zoomStep(1 / 1.25); }
+  else if (mod && e.key === '0') { e.preventDefault(); setZoom(null); }
   else if (!mod && (e.key === 'ArrowLeft' || e.key === 'PageUp')) { e.preventDefault(); setPage(ED.i - 1); }
   else if (!mod && (e.key === 'ArrowRight' || e.key === 'PageDown')) { e.preventDefault(); setPage(ED.i + 1); }
 });
@@ -6335,7 +6428,7 @@ TOOLS.unshift(
   { id: 'pen', g: 'mark', icon: 'pen', label: '펜' },
   { id: 'shape', g: 'mark', icon: 'shapes', label: '도형' },
   { id: 'note', g: 'mark', icon: 'note', label: '메모' },
-  { id: 'image', g: 'mark', icon: 'sign', label: '그림·서명·도장' },
+  { id: 'image', g: 'mark', icon: 'sign', label: '그림·서명·도장', short: '서명·도장' },
   { id: 'redact', g: 'mark', icon: 'redact', label: '가리기' },
   { id: 'form', g: 'mark', icon: 'form', label: '양식 채우기' },
 );
@@ -6667,7 +6760,9 @@ function linesInRect(items, r) {
     if (it.x1 < r[0] || it.x0 > r[2] || it.y1 < r[1] || it.y0 > r[3]) continue;
     const horiz = Math.abs(it.dx) >= Math.abs(it.dy);
     const ov = horiz ? (Math.min(it.y1, r[3]) - Math.max(it.y0, r[1])) / (it.y1 - it.y0) : (Math.min(it.x1, r[2]) - Math.max(it.x0, r[0])) / (it.x1 - it.x0);
-    if (ov < 0.35) continue;
+    // 줄을 따라 가늘게 끈 경우: 끈 곳의 가운데가 글자 줄 안이면 그 줄로 쳐요
+    const thin = horiz ? (r[3] - r[1]) < (it.y1 - it.y0) && (r[1] + r[3]) / 2 >= it.y0 && (r[1] + r[3]) / 2 <= it.y1 : (r[2] - r[0]) < (it.x1 - it.x0) && (r[0] + r[2]) / 2 >= it.x0 && (r[0] + r[2]) / 2 <= it.x1;
+    if (ov < 0.35 && !thin) continue;
     const q = horiz ? [Math.max(it.x0, r[0]), it.y0, Math.min(it.x1, r[2]), it.y1] : [it.x0, Math.max(it.y0, r[1]), it.x1, Math.min(it.y1, r[3])];
     const prev = out.find(o => horiz && Math.abs(o[1] - q[1]) < (q[3] - q[1]) * 0.35 && q[0] <= o[2] + it.fs * 0.6 && q[2] >= o[0] - it.fs * 0.6);
     if (prev) { prev[0] = Math.min(prev[0], q[0]); prev[2] = Math.max(prev[2], q[2]); prev[1] = Math.min(prev[1], q[1]); prev[3] = Math.max(prev[3], q[3]); }
@@ -6753,15 +6848,31 @@ function openEditor(p, m) {
   Object.assign(txtEd.style, { left: ((A[0] - win.x) * sc + r.left - fr.left) + 'px', top: ((A[1] - win.y) * sc + r.top - fr.top) + 'px', fontSize: (m.size * sc) + 'px', lineHeight: String(LH), color: m.k === 'note' ? '#1b1b1a' : m.color, fontWeight: m.bold ? 600 : 400, background: m.k === 'note' ? '#ffe58f' : 'rgba(255,255,255,.7)' });
   sizeEditor(); txtEd.focus(); txtEd.select();
 }
+// 쓰는 중에 크기·색·굵기를 바꾸면 입력 칸도 바로 그 모양으로
+function restyleEditor() {
+  const id = ED.cm.editing; if (!id || txtEd.hidden) return;
+  const p = curPage(), m = p && (p.marks || []).find(x => x.id === id); if (!m) return;
+  const win = cropWin(p), sc = ink.getBoundingClientRect().width / win.w;
+  Object.assign(txtEd.style, { fontSize: (m.size * sc) + 'px', color: m.k === 'note' ? '#1b1b1a' : m.color, fontWeight: m.bold ? 600 : 400 });
+  sizeEditor();
+}
 function sizeEditor() { txtEd.style.width = '10px'; txtEd.style.height = '10px'; txtEd.style.width = (txtEd.scrollWidth + 8) + 'px'; txtEd.style.height = txtEd.scrollHeight + 'px'; }
 function closeEditor(save = true) {
   const id = ED.cm.editing; if (!id) return;
   const p = curPage(); const m = (p.marks || []).find(x => x.id === id);
   ED.cm.editing = null; txtEd.hidden = true;
+  if (document.activeElement === txtEd) txtEd.blur();
   if (!m) { renderInk(); return; }
   const v = txtEd.value;
+  // 방금 놓은 칸이면 '넣기'와 '쓰기'를 실행 취소 한 번으로 묶어요. 비워 두고 닫으면 흔적 없이 없애요
+  const fr = ED.cm.fresh; ED.cm.fresh = null;
+  const fresh = fr && fr.id === id && S.hist.length === fr.hist;
+  if (fresh && (!save || !v.trim()) && m.k !== 'note') { const h = S.hist.pop(); S.pages = h.pages; ED.cm.sel = null; render(); renderToolOpts(); return; }
   if (save && !v.trim() && m.k !== 'note') { deleteMark(p, id); return; }
-  if (save && v !== m.text) updateMark(p, id, { text: v }); else renderInk();
+  if (save && v !== m.text) {
+    if (fresh) { S.pages = S.pages.map(x => x.uid === p.uid ? { ...x, marks: (x.marks || []).map(q => q.id === id ? { ...q, text: v } : q) } : x); ED.cm.work = null; render(); }
+    else updateMark(p, id, { text: v });
+  } else renderInk();
 }
 txtEd.addEventListener('input', sizeEditor);
 txtEd.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeEditor(true); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeEditor(true); } e.stopPropagation(); });
@@ -6794,14 +6905,18 @@ ink.addEventListener('pointermove', async e => {
   }
 });
 ink.addEventListener('pointerleave', () => { if (ED.cm.hover) { ED.cm.hover = null; renderInk(); } });
+const TOUCHES = new Set();
+ink.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') TOUCHES.add(e.pointerId); }, true);
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, e => TOUCHES.delete(e.pointerId), true);
 ink.addEventListener('pointerdown', async e => {
   const p = curPage(); if (!p || e.button > 0) return;
+  if (ED.pinch || TOUCHES.size > 1) { ED.cm.drag = null; ED.cm.draft = null; ED.cm.work = null; renderInk(); return; }
   if (ED.cm.editing) { closeEditor(true); return; }
   const pt = ptOf(e), t = ED.tool, o = ED.mo;
   e.preventDefault();
   const hdl = e.target.closest && e.target.closest('.hdl');
   const sel = ED.cm.sel && (p.marks || []).find(m => m.id === ED.cm.sel);
-  const start = (kind, extra = {}) => { ED.cm.drag = { kind, id: e.pointerId, start: pt, ...extra }; ink.setPointerCapture(e.pointerId); };
+  const start = (kind, extra = {}) => { ED.cm.drag = { kind, id: e.pointerId, start: pt, ...extra }; try { ink.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } };
   if (hdl && sel) { start('resize', { h: hdl.dataset.h, m0: sel }); return; }
   if (t === 'select' || t === 'image') {
     const hit = hitMark(p, pt.X, pt.Y, pt.k);
@@ -6816,6 +6931,7 @@ ink.addEventListener('pointerdown', async e => {
     const m = t === 'text' ? { id: newId(), k: 'text', x: pt.u[0], y: pt.u[1], ang: rotOf(p), size: r1(o.text.size * unitOf(p)), color: o.text.color, bold: o.text.bold, text: '' }
       : { id: newId(), k: 'note', x: pt.u[0], y: pt.u[1], ang: rotOf(p), size: r1(o.note.size * unitOf(p)), color: '#ffe58f', text: '' };
     setMarks(p, [...(p.marks || []), m]);
+    ED.cm.fresh = { id: m.id, hist: S.hist.length };
     requestAnimationFrame(() => openEditor(curPage(), m));
     return;
   }
@@ -6996,18 +7112,47 @@ async function signatureDialog() {
 const MARK_COLORS = ['#1b1b1a', '#c23a2e', '#2d4fc4', '#3f8f68', '#a98a1f', '#ffffff'];
 const HL_COLORS = ['#ffd400', '#9be37a', '#7fd3ff', '#ff9ec4', '#ffb35c'];
 const KIND_LABEL = { text: '글자', note: '메모', hl: '형광펜', ul: '밑줄', st: '취소선', ink: '펜', rect: '네모', ellipse: '동그라미', line: '선', arrow: '화살표', img: '그림', redact: '가리기' };
-function swatchRow(key, list, cur) { return `<div class="swatches">${list.map(c => `<button type="button" class="sw-btn" data-mk="${key}" data-v="${c}" style="background:${c}" aria-label="${c}" aria-pressed="${String(cur).toLowerCase() === c}"></button>`).join('')}<label class="sw-btn pick" style="background:${esc(cur || '#ffffff')}" title="색 고르기"><input type="color" data-mk="${key}" value="${esc(cur || '#ffffff')}"></label></div>`; }
+const pickSw = (attr, key, list, cur) => { const v = String(cur || '#ffffff').toLowerCase(), custom = !list.some(c => c.toLowerCase() === v); return `<label class="sw-btn pick${custom ? ' on' : ''}" title="직접 고르기" aria-label="색 직접 고르기"${custom ? ` style="--pc:${esc(v)}"` : ''}><input type="color" ${attr}="${key}" value="${esc(v)}"></label>`; };
+function swatchRow(key, list, cur) { return `<div class="swatches">${list.map(c => `<button type="button" class="sw-btn" data-mk="${key}" data-v="${c}" style="background:${c}" aria-label="${c}" aria-pressed="${String(cur).toLowerCase() === c}"></button>`).join('')}${pickSw('data-mk', key, list, cur)}</div>`; }
 const segM = (key, opts, cur) => `<div class="seg full" data-mk="${key}">${opts.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
+const OWN = { text: ['text'], markup: ['hl', 'ul', 'st'], pen: ['ink'], shape: ['rect', 'ellipse', 'line', 'arrow'], note: ['note'], redact: ['redact'] };
+// 고른 표시를 바꾸면 그 도구의 다음 표시에도 같은 값을 써요
+function syncDefault(sel, k, v) {
+  const p = curPage(), u = p ? unitOf(p) : 1;
+  if (!OWN[ED.tool] || !OWN[ED.tool].includes(sel.k)) return;
+  const o = ED.mo;
+  if (sel.k === 'text') { if (k === 'color') o.text.color = v; if (k === 'bold') o.text.bold = !!v; if (k === 'size') { const n = Math.round(v / u); if ([9, 11, 14, 18, 24, 36].includes(n)) o.text.size = n; } }
+  else if (sel.k === 'note' && k === 'size') { const n = Math.round(v / u); if ([8, 10, 12, 14].includes(n)) o.note.size = n; }
+  else if (sel.k === 'hl' && k === 'color') o.markup.hl = v;
+  else if ((sel.k === 'ul' || sel.k === 'st') && k === 'color') o.markup.line = v;
+  else if (sel.k === 'ink' && k === 'color') { if (sel.alpha) o.pen.mcolor = v; else o.pen.color = v; }
+  else if (['rect', 'ellipse', 'line', 'arrow'].includes(sel.k) && k === 'color') o.shape.color = v;
+  else return;
+  saveMo();
+}
+// 고른 표시의 값을 도구 설정 모양으로 (A4 기준 크기로 되돌려서)
+function viewOf(m, o, u) {
+  const v = JSON.parse(JSON.stringify(o)), n = x => Math.round(x / u * 10) / 10;
+  if (m.k === 'text') Object.assign(v.text, { color: m.color, bold: !!m.bold, size: n(m.size) });
+  else if (m.k === 'note') v.note.size = n(m.size);
+  else if (['hl', 'ul', 'st'].includes(m.k)) { v.markup.kind = m.k; if (m.k === 'hl') v.markup.hl = m.color; else v.markup.line = m.color; }
+  else if (m.k === 'ink') { if (!!m.alpha === (o.pen.kind === 'marker')) { if (m.alpha) { v.pen.mcolor = m.color; v.pen.mwidth = n(m.w); } else { v.pen.color = m.color; v.pen.width = n(m.w); } } }
+  else if (['rect', 'ellipse', 'line', 'arrow'].includes(m.k)) { v.shape.color = m.color; v.shape.width = n(m.w); if (m.k === 'rect' || m.k === 'ellipse') v.shape.fill = m.fill || ''; }
+  return v;
+}
 function markPanel() {
-  const t = ED.tool, o = ED.mo, p = curPage();
+  const t = ED.tool, p = curPage();
   const marks = p ? (p.marks || []) : [];
   const sel = ED.cm.sel && marks.find(m => m.id === ED.cm.sel);
+  const owned = !!(sel && OWN[t] && OWN[t].includes(sel.k));
+  // 고른 표시가 이 도구 것이면 아래 설정이 그 표시의 값을 보여 주고, 바꾸면 그 표시와 다음 것에 같이 써요
+  const o = owned ? viewOf(sel, ED.mo, unitOf(p)) : ED.mo;
   let h = '';
   const hints = { select: '표시를 눌러 고르고 끌어서 옮겨요. Delete로 지워요', text: '쪽을 누른 곳에 글자를 써요. 다 쓰면 바깥을 누르세요', retext: '고칠 글자를 누르면 원래 글자를 덮고 그 자리에 새로 써요', markup: '글자 위로 끌면 그 줄만큼 칠해요', pen: 'Apple Pencil은 누르는 힘에 따라 굵기가 바뀌어요', shape: '끌어서 그려요. Shift를 누르면 정사각형·정원', note: '누른 곳에 메모를 붙여요', image: '그림·서명·도장을 넣고 끌어서 옮겨요', redact: '가릴 곳을 끌어서 정해요', form: '칸을 누르거나 아래에서 바로 입력하세요' };
   if (t === 'text') h += `<div class="fld"><span>글자 크기 (A4 기준 pt)</span>${segM('text.size', [[9, '9'], [11, '11'], [14, '14'], [18, '18'], [24, '24'], [36, '36']], o.text.size)}</div><div class="fld"><span>색</span>${swatchRow('text.color', MARK_COLORS, o.text.color)}</div><label class="switch"><span>굵게</span><input type="checkbox" data-mk="text.bold"${o.text.bold ? ' checked' : ''}></label>`;
   if (t === 'markup') h += `<div class="fld"><span>종류</span>${segM('markup.kind', [['hl', '형광펜'], ['ul', '밑줄'], ['st', '취소선']], o.markup.kind)}</div><div class="fld"><span>색</span>${o.markup.kind === 'hl' ? swatchRow('markup.hl', HL_COLORS, o.markup.hl) : swatchRow('markup.line', MARK_COLORS.slice(0, 5), o.markup.line)}</div>`;
   if (t === 'pen') h += `<div class="fld"><span>도구</span>${segM('pen.kind', [['pen', '펜'], ['marker', '형광펜'], ['eraser', '지우개']], o.pen.kind)}</div>${o.pen.kind === 'pen' ? `<div class="fld"><span>굵기</span>${segM('pen.width', [[1, '가늘게'], [2, '보통'], [4, '굵게'], [7, '아주 굵게']], o.pen.width)}</div><div class="fld"><span>색</span>${swatchRow('pen.color', MARK_COLORS, o.pen.color)}</div><label class="switch"><span>펜 압력 쓰기</span><input type="checkbox" data-mk="pen.pressure"${o.pen.pressure ? ' checked' : ''}></label>` : o.pen.kind === 'marker' ? `<div class="fld"><span>굵기</span>${segM('pen.mwidth', [[8, '가늘게'], [14, '보통'], [22, '굵게']], o.pen.mwidth)}</div><div class="fld"><span>색</span>${swatchRow('pen.mcolor', HL_COLORS, o.pen.mcolor)}</div>` : '<p class="hint">펜·형광펜·밑줄 위를 지나가면 지워져요</p>'}`;
-  if (t === 'shape') h += `<div class="fld"><span>모양</span>${segM('shape.kind', [['rect', '네모'], ['ellipse', '동그라미'], ['line', '선'], ['arrow', '화살표']], o.shape.kind)}</div><div class="fld"><span>굵기</span>${segM('shape.width', [[1, '1'], [2, '2'], [3, '3'], [5, '5']], o.shape.width)}</div><div class="fld"><span>선 색</span>${swatchRow('shape.color', MARK_COLORS, o.shape.color)}</div>${['rect', 'ellipse'].includes(o.shape.kind) ? `<div class="fld"><span>채우기</span><div class="row wrap"><button type="button" class="btn line" data-mk-act="nofill" aria-pressed="${!o.shape.fill}">없음</button>${swatchRow('shape.fill', ['#ffffff', '#fff3b0', '#e8eefc', '#1b1b1a'], o.shape.fill || '#ffffff')}</div></div>` : ''}`;
+  if (t === 'shape') h += `<div class="fld"><span>모양</span>${segM('shape.kind', [['rect', '네모'], ['ellipse', '동그라미'], ['line', '선'], ['arrow', '화살표']], o.shape.kind)}</div><div class="fld"><span>굵기</span>${segM('shape.width', [[1, '1'], [2, '2'], [3, '3'], [5, '5']], o.shape.width)}</div><div class="fld"><span>선 색</span>${swatchRow('shape.color', MARK_COLORS, o.shape.color)}</div>${['rect', 'ellipse'].includes(owned ? sel.k : o.shape.kind) ? `<div class="fld"><span>채우기</span><div class="row wrap"><button type="button" class="btn line" data-mk-act="nofill" aria-pressed="${!o.shape.fill}">없음</button>${swatchRow('shape.fill', ['#ffffff', '#fff3b0', '#e8eefc', '#1b1b1a'], o.shape.fill || '')}</div></div>` : ''}`;
   if (t === 'note') h += `<div class="fld"><span>글자 크기 (pt)</span>${segM('note.size', [[8, '8'], [10, '10'], [12, '12'], [14, '14']], o.note.size)}</div>`;
   if (t === 'image') {
     const signs = Array.isArray(st.signs) ? st.signs : [];
@@ -7018,10 +7163,10 @@ function markPanel() {
   if (t === 'redact') h += `<div class="fld"><span>가리는 방법</span>${segM('redact.mode', [['cover', '덮기'], ['true', '완전히 지우기']], o.redact.mode)}</div><p class="hint">${o.redact.mode === 'true' ? '내보낼 때 그 쪽을 그림으로 바꿔서 아래 글자까지 없애요. 그 쪽은 글자 선택이 안 돼요' : '검은 상자로 덮어요. 아래 글자는 파일 안에 남아서 복사될 수 있어요. 개인정보는 ‘완전히 지우기’를 쓰세요'}</p>`;
   if (t === 'form') h += formPanel(p);
   if (sel) {
-    let sh = `<h2>고른 ${KIND_LABEL[sel.k] || '표시'}</h2>`;
+    let sh = `<h2>고른 ${KIND_LABEL[sel.k] || '표시'}</h2>${owned ? '<p class="hint">위 설정을 바꾸면 고른 것과 다음에 넣을 것에 같이 써요. 빈 곳을 누르면 고르기가 풀려요</p>' : ''}`;
     if (sel.k === 'text' || sel.k === 'note') sh += `<label class="fld">내용<textarea id="mkText" data-mk-sel="text" rows="3">${esc(sel.text)}</textarea></label><div class="row">${`<label class="fld">크기 (pt)<input type="number" data-mk-sel="size" value="${esc(sel.size)}" min="4" max="200" step="0.5"></label>`}</div>`;
-    if (['text', 'hl', 'ul', 'st', 'ink', 'rect', 'ellipse', 'line', 'arrow'].includes(sel.k)) sh += `<div class="fld"><span>색</span>${swatchRow('sel.color', sel.k === 'hl' ? HL_COLORS : MARK_COLORS, sel.color)}</div>`;
-    if (sel.k === 'text') sh += `<label class="switch"><span>굵게</span><input type="checkbox" data-mk-sel="bold"${sel.bold ? ' checked' : ''}></label>${sel.cover ? `<div class="fld"><span>덮는 색</span>${swatchRow('sel.coverColor', ['#ffffff', '#f5f5f3'], sel.coverColor || '#ffffff')}</div>` : ''}`;
+    if (!owned && ['text', 'hl', 'ul', 'st', 'ink', 'rect', 'ellipse', 'line', 'arrow'].includes(sel.k)) sh += `<div class="fld"><span>색</span>${swatchRow('sel.color', sel.k === 'hl' ? HL_COLORS : MARK_COLORS, sel.color)}</div>`;
+    if (sel.k === 'text') sh += `${owned ? '' : `<label class="switch"><span>굵게</span><input type="checkbox" data-mk-sel="bold"${sel.bold ? ' checked' : ''}></label>`}${sel.cover ? `<div class="fld"><span>덮는 색</span>${swatchRow('sel.coverColor', ['#ffffff', '#f5f5f3'], sel.coverColor || '#ffffff')}</div>` : ''}`;
     if (sel.k === 'redact') sh += `<label class="switch"><span>완전히 지우기</span><input type="checkbox" data-mk-sel="burn"${sel.burn ? ' checked' : ''}></label>`;
     sh += `<div class="row wrap"><button class="btn line danger" data-mk-act="del">${icon('trash')}지우기</button>${sel.k === 'text' || sel.k === 'note' ? `<button class="btn line" data-mk-act="edit">글자 고치기</button>` : ''}</div>`;
     h += `</div><div class="sec">${sh}`;
@@ -7037,7 +7182,18 @@ function formPanel(p) {
   const s = srcOf(p);
   const info = FORMS.get(p.src);
   if (!info) { loadForm(s).then(() => { if (ED.tool === 'form') { renderToolOpts(); renderInk(); } }); return '<p class="hint">양식을 찾는 중</p>'; }
-  if (!info.fields.length) return `<p class="hint">${s.raster ? '보호된 PDF라 양식을 채울 수 없어요' : '이 파일에는 채울 양식 칸이 없어요'}</p>`;
+  if (!info.fields.length) {
+    if (s.raster) return '<p class="hint">보호된 PDF라 양식을 채울 수 없어요</p>';
+    // 다른 파일에 양식이 있으면 그 쪽으로 바로 갈 수 있게
+    let go = -1, pending = false;
+    for (let i = 0; i < S.pages.length && go < 0; i++) {
+      const q = S.pages[i]; if (q.src === p.src) continue;
+      const fi = FORMS.get(q.src);
+      if (!fi) { pending = true; loadForm(srcOf(q)).then(() => { if (ED.tool === 'form') renderToolOpts(); }); continue; }
+      if (fi.fields.some(f => f.widgets.some(w => w.page === q.idx))) go = i;
+    }
+    return `<p class="hint">이 쪽의 파일에는 채울 양식 칸이 없어요</p>${go >= 0 ? `<button class="btn line" data-mk-act="gopage" data-i="${go}">${icon('right')}양식이 있는 ${go + 1}쪽으로</button>` : pending ? '<p class="hint">다른 파일의 양식을 찾는 중</p>' : ''}`;
+  }
   const here = info.fields.filter(f => f.widgets.some(w => w.page === p.idx)), rest = info.fields.length - here.length;
   const inp = f => {
     const d = `data-field="${esc(f.name)}"`;
@@ -7055,7 +7211,7 @@ function onMarkPanel(e) {
     setMo(key, v); return true;
   }
   const sw = e.target.closest('.sw-btn[data-mk]');
-  if (e.type === 'click' && sw) { const key = sw.dataset.mk; if (key.startsWith('sel.')) { const sel = p && (p.marks || []).find(m => m.id === ED.cm.sel); if (sel) updateMark(p, sel.id, { [key.slice(4)]: sw.dataset.v }); } else setMo(key, sw.dataset.v); return true; }
+  if (e.type === 'click' && sw) { const key = sw.dataset.mk; if (key.startsWith('sel.')) { const sel = p && (p.marks || []).find(m => m.id === ED.cm.sel); if (sel) { syncDefault(sel, key.slice(4), sw.dataset.v); updateMark(p, sel.id, { [key.slice(4)]: sw.dataset.v }); } } else setMo(key, sw.dataset.v); return true; }
   const act = e.type === 'click' && e.target.closest('[data-mk-act]');
   if (act) {
     const a = act.dataset.mkAct;
@@ -7067,22 +7223,54 @@ function onMarkPanel(e) {
     else if (a === 'nofill') setMo('shape.fill', '');
     else if (a === 'del' && ED.cm.sel) deleteMark(p, ED.cm.sel);
     else if (a === 'edit' && ED.cm.sel) { const m = (p.marks || []).find(x => x.id === ED.cm.sel); if (m) openEditor(p, m); }
+    else if (a === 'gopage') setPage(+act.dataset.i);
     else if (a === 'clearpage') { setMarks(p, [], '이 쪽 표시를 지웠어요'); ED.cm.sel = null; renderToolOpts(); }
     return true;
   }
   return false;
 }
+// 고른 표시가 지금 도구의 것이면, 도구 설정(굵기·채우기·종류)을 바꿀 때 그 표시도 같이 바꿔요
+function selPatch(m, key, v, u) {
+  const SH = ['rect', 'ellipse', 'line', 'arrow'], box = k => k === 'rect' || k === 'ellipse';
+  if (key === 'shape.width' && SH.includes(m.k)) return { w: r1(v * u) };
+  if (key === 'shape.fill' && box(m.k)) return { fill: v };
+  if (key === 'shape.kind' && SH.includes(m.k) && m.k !== v && box(m.k) === box(v)) return { k: v };
+  if (key === 'pen.width' && m.k === 'ink' && !m.alpha) return { w: r1(v * u) };
+  if (key === 'pen.mwidth' && m.k === 'ink' && m.alpha) return { w: r1(v * u) };
+  if (key === 'markup.kind' && ['hl', 'ul', 'st'].includes(m.k) && m.k !== v) return { k: v, color: v === 'hl' ? ED.mo.markup.hl : ED.mo.markup.line };
+  if (key === 'text.color' && m.k === 'text') return { color: v };
+  if (key === 'text.bold' && m.k === 'text') return { bold: !!v };
+  if (key === 'text.size' && m.k === 'text') return { size: r1(v * u) };
+  if (key === 'note.size' && m.k === 'note') return { size: r1(v * u) };
+  if (key === 'markup.hl' && m.k === 'hl') return { color: v };
+  if (key === 'markup.line' && (m.k === 'ul' || m.k === 'st')) return { color: v };
+  if (key === 'pen.color' && m.k === 'ink' && !m.alpha) return { color: v };
+  if (key === 'pen.mcolor' && m.k === 'ink' && m.alpha) return { color: v };
+  if (key === 'shape.color' && SH.includes(m.k)) return { color: v };
+  return null;
+}
 function setMo(key, v) {
   const [a, b] = key.split('.');
   if (b === undefined) ED.mo[a] = v; else ED.mo[a][b] = v;
-  saveMo(); renderToolOpts(); renderInk();
+  saveMo();
+  const p = curPage(), sel = p && ED.cm.sel && (p.marks || []).find(m => m.id === ED.cm.sel);
+  const patch = sel && OWN[ED.tool] && OWN[ED.tool].includes(sel.k) && selPatch(sel, key, v, unitOf(p));
+  if (patch) {
+    const fr = ED.cm.fresh;
+    // 방금 놓고 쓰는 중인 글자면 실행 취소 한 번에 같이 없어지게 기록 없이 바꿔요
+    if (fr && fr.id === sel.id && ED.cm.editing === sel.id && S.hist.length === fr.hist) { S.pages = S.pages.map(x => x.uid === p.uid ? { ...x, marks: (x.marks || []).map(q => q.id === sel.id ? { ...q, ...patch } : q) } : x); ED.cm.work = null; render(); }
+    else updateMark(p, sel.id, patch);
+  }
+  renderToolOpts(); renderInk(); restyleEditor();
 }
+// 글자를 쓰는 중에 오른쪽 설정을 눌러도 입력 칸이 닫히지 않게 (포커스를 옮기지 않아요)
+$('#toolOpts').addEventListener('mousedown', e => { if (ED.cm.editing && e.target.closest('.seg button, .sw-btn:not(.pick), .switch')) e.preventDefault(); });
 $('#toolOpts').addEventListener('click', e => { if (MARK_TOOLS.has(ED.tool) && onMarkPanel(e)) e.stopImmediatePropagation(); }, true);
 $('#toolOpts').addEventListener('change', e => {
   if (!MARK_TOOLS.has(ED.tool)) return;
   const t = e.target, p = curPage();
-  if (t.dataset.mk) { if (t.dataset.mk.startsWith('sel.')) { const sel = (p.marks || []).find(m => m.id === ED.cm.sel); if (sel) updateMark(p, sel.id, { [t.dataset.mk.slice(4)]: t.value }); } else setMo(t.dataset.mk, t.type === 'checkbox' ? t.checked : t.value); e.stopImmediatePropagation(); return; }
-  if (t.dataset.mkSel) { const sel = (p.marks || []).find(m => m.id === ED.cm.sel); if (!sel) return; const k = t.dataset.mkSel; const v = t.type === 'checkbox' ? t.checked : k === 'size' ? clamp(+t.value || sel.size, 4, 200) : t.value; updateMark(p, sel.id, { [k]: v }); e.stopImmediatePropagation(); return; }
+  if (t.dataset.mk) { if (t.dataset.mk.startsWith('sel.')) { const sel = (p.marks || []).find(m => m.id === ED.cm.sel); if (sel) { syncDefault(sel, t.dataset.mk.slice(4), t.value); updateMark(p, sel.id, { [t.dataset.mk.slice(4)]: t.value }); } } else setMo(t.dataset.mk, t.type === 'checkbox' ? t.checked : t.value); e.stopImmediatePropagation(); return; }
+  if (t.dataset.mkSel) { const sel = (p.marks || []).find(m => m.id === ED.cm.sel); if (!sel) return; const k = t.dataset.mkSel; const v = t.type === 'checkbox' ? t.checked : k === 'size' ? clamp(+t.value || sel.size, 4, 200) : t.value; syncDefault(sel, k, v); updateMark(p, sel.id, { [k]: v }); e.stopImmediatePropagation(); return; }
   if (t.dataset.field != null) {
     const info = FORMS.get(p.src), f = info && info.fields.find(x => x.name === t.dataset.field); if (!f) return;
     f.value = t.type === 'checkbox' ? t.checked : t.value; info.touched = true; e.stopImmediatePropagation();
@@ -7462,7 +7650,8 @@ const PDF_SECTIONS = () => [
     blocks: [
       { video: 'edit' },
       { img: 'p07_edit.jpg', legend: ['<b>도구</b>: 내용 고치기, 문서에 반영, 새 파일로 만들기', '<b>쪽 이동</b>. 키보드 ← → 도 돼요', '<b>작업 화면</b>. 여기에 바로 쓰고 그려요', '<b>쪽 목록</b>. 고친 쪽에는 점이 붙어요', '<b>도구 설정</b>: 크기·색 같은 옵션과 고른 표시의 속성', '<b>내보내기</b>'] },
-      { h: '표시 고르고 옮기기', steps: ['<b>선택·옮기기</b> 도구로 표시를 눌러 고르고 끌어서 옮겨요', '네모·동그라미·그림·가리기는 모서리 손잡이로 크기를 바꿔요', `고른 표시는 ${K('Delete')}로 지우고, 글자는 두 번 눌러 고쳐요`, '오른쪽 설정에서 색·크기·내용을 바꿀 수 있어요'] },
+      { h: '표시 고르고 옮기기', steps: ['<b>선택·옮기기</b> 도구로 표시를 눌러 고르고 끌어서 옮겨요', '네모·동그라미·그림·가리기는 모서리 손잡이로 크기를 바꿔요', `고른 표시는 ${K('Delete')}로 지우고, 글자는 두 번 눌러 고쳐요`, '오른쪽 설정에서 색·크기·내용을 바꿀 수 있어요. 그리던 도구 그대로 고르면 위쪽 설정이 그 표시의 값으로 바뀌고, 바꾸면 다음에 넣을 것에도 같이 써요'] },
+      { h: '크게 보기', steps: ['위 막대의 <b>− +</b>로 크게·작게 보고, <b>쪽 맞춤</b>·<b>폭 맞춤</b>으로 되돌려요', `${K('Ctrl')}(맥은 ${K('⌘')}) 누른 채 휠을 굴리면 마우스가 있는 곳을 크게 봐요. ${K('Ctrl')}+${K('0')}은 쪽 맞춤`, '아이패드·폰은 두 손가락으로 벌리고 오므려요. 확대한 채로 두 손가락으로 밀면 화면이 움직여요', '크게 본 채로 쓰고 그려도 제자리에 들어가요'] },
       { h: '저장 방식', tip: '<b>그려 넣기</b>(기본)는 페이지에 그대로 그려 넣어서 받는 사람이 지울 수 없어요. <b>고칠 수 있는 주석</b>을 고르면 Acrobat·미리보기 같은 앱에서 주석으로 고치거나 지울 수 있어요. 가리기와 양식은 항상 그려 넣어요.' },
     ] },
   { id: 'text', group: '편집', title: '글자 넣기·고치기', lead: '한글 글꼴(Noto Sans KR)로 원하는 곳에 쓰거나, 원래 있던 글자를 덮고 새로 써요.',
